@@ -1,0 +1,50 @@
+name: tests
+
+on: [push, pull_request]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    name: PHP ${{ matrix.php }}, Laravel ${{ matrix.laravel }}, Filament ${{ matrix.filament }}, ${{ matrix.dependencies }}
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4', '8.5']
+        laravel: ['12', '13']
+        filament: ['4', '5']
+        dependencies: ['highest']
+        include:
+          - laravel: '12'
+            testbench: '^10.0'
+          - laravel: '13'
+            testbench: '^11.0'
+          - filament: '4'
+            filament-version: '^4.17.1'
+          - filament: '5'
+            filament-version: '^5.12.1'
+          - php: '8.3'
+            laravel: '12'
+            testbench: '^10.0'
+            filament: '4'
+            filament-version: '^4.17.1'
+            dependencies: 'lowest'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: intl, zip
+          coverage: none
+      - run: |
+          composer require "illuminate/support:^${{ matrix.laravel }}.0" \
+            "filament/actions:${{ matrix.filament-version }}" "filament/forms:${{ matrix.filament-version }}" \
+            "filament/notifications:${{ matrix.filament-version }}" "filament/support:${{ matrix.filament-version }}" \
+            --no-update --no-interaction
+          composer require --dev "orchestra/testbench:${{ matrix.testbench }}" "filament/tables:${{ matrix.filament-version }}" --no-update --no-interaction
+      - run: composer update --no-interaction --prefer-dist ${{ matrix.dependencies == 'lowest' && '--prefer-lowest --prefer-stable' || '' }}
+      - run: composer audit
+      - run: vendor/bin/pint --test
+        if: matrix.dependencies == 'highest'
+      - run: vendor/bin/phpstan analyse --no-progress
+        if: matrix.dependencies == 'highest'
+      - run: vendor/bin/phpunit

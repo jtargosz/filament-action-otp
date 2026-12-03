@@ -1,0 +1,50 @@
+{
+    "name": "jtargosz/filament-action-otp",
+    "description": "Confirm dangerous Filament actions (delete, export, bulk actions) with a one-time code: ->requiresOtp()",
+    "keywords": ["filament", "filament-plugin", "laravel", "otp", "one-time-code", "one-time-password", "2fa", "confirmation", "action", "verification-code"],
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "J. Targosz"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "filament/actions": "^4.17.1|^5.12.1",
+        "filament/forms": "^4.17.1|^5.12.1",
+        "filament/notifications": "^4.17.1|^5.12.1",
+        "filament/support": "^4.17.1|^5.12.1",
+        "illuminate/support": "^12.0|^13.0",
+        "jtargosz/laravel-action-otp": "^2.2"
+    },
+    "require-dev": {
+        "filament/tables": "^4.17.1|^5.12.1",
+        "laravel/pint": "^1.0",
+        "orchestra/testbench": "^10.0|^11.0",
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^11.0|^12.0|^13.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Jtargosz\\FilamentActionOtp\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Jtargosz\\FilamentActionOtp\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Jtargosz\\FilamentActionOtp\\FilamentActionOtpServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
