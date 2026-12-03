@@ -29,7 +29,7 @@ jobs:
             filament-version: '^4.17.1'
             dependencies: 'lowest'
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
