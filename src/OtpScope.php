@@ -4,6 +4,7 @@ namespace Jtargosz\FilamentActionOtp;
 
 use Filament\Actions\Action;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Carbon;
 use Jtargosz\ActionOtp\Contracts\ManagesCodes;
 use Jtargosz\ActionOtp\Facades\ActionOtp;
@@ -13,7 +14,11 @@ use LogicException;
 /**
  * Who gets the code and which purpose it is stored under, for one action
  * call. A record action gets its own purpose per record, so a code sent for
- * one record never runs the action on another.
+ * one record never runs the action on another. Record, bulk and other
+ * actions never share a purpose, even when they share a name.
+ *
+ * Session entries are kept per identifier, so another user on the same
+ * session never inherits a pending code or a remembered confirmation.
  *
  * @internal
  */
@@ -35,12 +40,15 @@ final class OtpScope
         $user = self::user();
         $livewire = $action->getLivewire()::class;
         $name = (string) $action->getName();
+        $bulk = $action->isBulk();
+        $recordKey = $bulk ? null : self::recordKey($action->getRecord());
 
         return new self(
             $user,
             self::identifier($user),
-            FilamentActionOtp::purpose($livewire, $name, $action->isBulk() ? null : self::recordKey($action->getRecord())),
-            FilamentActionOtp::purpose($livewire, $name),
+            FilamentActionOtp::purpose($livewire, $name, $recordKey, $bulk),
+            // Remembered per action, not per record: all records share one entry.
+            FilamentActionOtp::purpose($livewire, $name, $recordKey === null ? null : '*', $bulk),
         );
     }
 
@@ -65,7 +73,7 @@ final class OtpScope
      */
     public function challenge(): ?string
     {
-        $pending = session(self::PENDING.sha1($this->purpose));
+        $pending = session($this->sessionKey(self::PENDING, $this->purpose));
 
         if (! is_array($pending) || ! is_string($pending['challenge'] ?? null) || (int) ($pending['expires'] ?? 0) < Carbon::now()->unix()) {
             return null;
@@ -78,7 +86,7 @@ final class OtpScope
     {
         $minutes = ActionPolicy::forClass(OtpConfirmation::class)->ttlMinutes;
 
-        session()->put(self::PENDING.sha1($this->purpose), [
+        session()->put($this->sessionKey(self::PENDING, $this->purpose), [
             'challenge' => $challenge,
             'expires' => Carbon::now()->addMinutes($minutes)->unix(),
         ]);
@@ -86,7 +94,7 @@ final class OtpScope
 
     public function forgetPending(): void
     {
-        session()->forget(self::PENDING.sha1($this->purpose));
+        session()->forget($this->sessionKey(self::PENDING, $this->purpose));
     }
 
     public function isRemembered(?int $seconds): bool
@@ -95,33 +103,75 @@ final class OtpScope
             return false;
         }
 
-        $confirmedAt = session(self::CONFIRMED.sha1($this->rememberPurpose));
+        $confirmedAt = session($this->sessionKey(self::CONFIRMED, $this->rememberPurpose));
 
         return is_int($confirmedAt) && Carbon::now()->unix() - $confirmedAt <= $seconds;
     }
 
     public function remember(): void
     {
-        session()->put(self::CONFIRMED.sha1($this->rememberPurpose), Carbon::now()->unix());
+        session()->put($this->sessionKey(self::CONFIRMED, $this->rememberPurpose), Carbon::now()->unix());
     }
 
     /**
      * Masked destination for the modal, e.g. "j***@example.com". Null when the
-     * identifier is not an email or phone number.
+     * identifier is not an email or phone number, or when the code may go
+     * somewhere else.
      */
     public function destination(): ?string
     {
+        if (! $this->sendsToIdentifier()) {
+            return null;
+        }
+
         if (filter_var($this->identifier, FILTER_VALIDATE_EMAIL)) {
             [$local, $domain] = explode('@', $this->identifier, 2);
 
             return mb_substr($local, 0, 1).'***@'.$domain;
         }
 
-        if (preg_match('/^\+?[0-9 ()-]{7,}$/', $this->identifier)) {
+        // Digits alone may be a user id, so a phone number needs a + or separators.
+        if (preg_match('/^\+?[0-9 ()-]{7,}$/', $this->identifier) && ! ctype_digit($this->identifier)) {
             return '***'.substr(preg_replace('/\D/', '', $this->identifier) ?? '', -3);
         }
 
         return null;
+    }
+
+    private function sessionKey(string $prefix, string $purpose): string
+    {
+        return $prefix.sha1($this->identifier).'.'.sha1($purpose);
+    }
+
+    /**
+     * The user is taken to receive the code at its identifier. Another
+     * notifiable from notifyUsing() counts only when one of its routes is
+     * the identifier.
+     */
+    private function sendsToIdentifier(): bool
+    {
+        $notifiable = $this->notifiable();
+
+        if ($notifiable === $this->user) {
+            return true;
+        }
+
+        if (! $notifiable instanceof AnonymousNotifiable) {
+            return false;
+        }
+
+        foreach ($notifiable->routes as $route) {
+            // A mail route can also be a list of addresses or [address => name].
+            $candidates = is_array($route) ? [...array_keys($route), ...array_values($route)] : [$route];
+
+            foreach ($candidates as $candidate) {
+                if (is_string($candidate) && trim($candidate) === $this->identifier) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static function user(): object

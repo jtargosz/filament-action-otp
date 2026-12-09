@@ -10,8 +10,8 @@ use Closure;
 final class FilamentActionOtp
 {
     /**
-     * Picks the user that receives the code. Default: the user of the
-     * current Filament panel, then auth()->user().
+     * Picks the user that receives the code. Default: auth()->user(), then
+     * the user of the current Filament panel.
      *
      * @param  Closure(): ?object  $resolver
      */
@@ -44,11 +44,21 @@ final class FilamentActionOtp
 
     /**
      * The purpose a code is stored under, for tests with ActionOtp::codeFor().
+     * Pass the record key for a record action and bulk: true for a bulk
+     * action (the record key is then ignored). Record, bulk and other actions
+     * get separate purposes even when they share a name, like DeleteAction
+     * and DeleteBulkAction.
      *
      * @param  class-string  $livewire
      */
-    public static function purpose(string $livewire, string $action, string|int|null $recordKey = null): string
+    public static function purpose(string $livewire, string $action, string|int|null $recordKey = null, bool $bulk = false): string
     {
-        return 'filament:'.$livewire.':'.$action.($recordKey === null ? '' : ':'.$recordKey);
+        $purpose = 'filament:'.$livewire.':'.$action;
+
+        return match (true) {
+            $bulk => $purpose.':bulk',
+            $recordKey !== null => $purpose.':record:'.$recordKey,
+            default => $purpose,
+        };
     }
 }

@@ -2,6 +2,7 @@
 
 [![Tests](https://github.com/jtargosz/filament-action-otp/actions/workflows/tests.yml/badge.svg)](https://github.com/jtargosz/filament-action-otp/actions)
 [![Latest version](https://img.shields.io/packagist/v/jtargosz/filament-action-otp.svg)](https://packagist.org/packages/jtargosz/filament-action-otp)
+[![Downloads](https://img.shields.io/packagist/dt/jtargosz/filament-action-otp.svg)](https://packagist.org/packages/jtargosz/filament-action-otp)
 [![Filament 4 | 5](https://img.shields.io/badge/filament-4%20%7C%205-FDAE4B.svg)](https://filamentphp.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -13,7 +14,7 @@ DeleteAction::make()->requiresOtp()
 
 Filament's built-in MFA protects the login. This plugin protects single actions after login: deleting records, exporting customer data, refunding an order.
 
-Built on [laravel-action-otp](https://github.com/jtargosz/laravel-action-otp), which handles code generation, expiry, attempt lockout, send cooldown and the translated mail.
+> Built on [laravel-action-otp](https://github.com/jtargosz/laravel-action-otp), which handles code generation, expiry, attempt lockout, send cooldown and the translated mail. Use it directly for OTP flows outside Filament: registration, password reset, login 2FA.
 
 ## Requirements
 
@@ -65,12 +66,12 @@ Action::make('refund')
 
 What happens:
 
-1. Opening the modal sends a code to the logged-in user. Reopening it does not send another one while the code is valid.
+1. Opening the modal sends a code to the logged-in user. Reopening it does not send another one while the code is valid. Within the send cooldown of the core package no code goes out: the modal says so, and "Send a new code" works once the cooldown is over.
 2. The modal shows the action's own form (if any) plus a code field with one-time-code autofill and a "Send a new code" link.
 3. A wrong code is a field error and counts as an attempt. An error in another field keeps the code.
 4. The correct code is consumed and the action runs once.
 
-A record action gets a separate code per record, so a code sent for one row never deletes another.
+A record action gets a separate code per record, so a code sent for one row never deletes another. Record, bulk and header actions never share a code, even with the same name (`DeleteAction` and `DeleteBulkAction` are both called `delete`).
 
 ### Remember the confirmation
 
@@ -80,7 +81,7 @@ Skip the code for the same action for a while, for example when deleting several
 DeleteAction::make()->requiresOtp(rememberFor: 300) // seconds
 ```
 
-The confirmation is remembered per action and session, not per record. Without `rememberFor` every call needs a new code.
+The confirmation is remembered per user, action and session, not per record. Record, bulk and header actions are remembered separately, so confirming one row does not unlock the bulk delete. Without `rememberFor` every call needs a new code.
 
 ### Call it last
 
@@ -97,6 +98,8 @@ FilamentActionOtp::identifyUsing(fn (User $user) => $user->phone);
 FilamentActionOtp::notifyUsing(fn (User $user) => Notification::route('vonage', $user->phone));
 FilamentActionOtp::userUsing(fn () => Filament::auth()->user()); // default: auth()->user(), then the panel guard
 ```
+
+The modal names the destination in masked form (`a***@example.com`, `***200`) only when the code goes to the identifier: always with the default notifiable, and with `notifyUsing()` when one of the notifiable's routes is the identifier, as in the example above. Otherwise it says "We sent you a verification code."
 
 For SMS, point the `notification` config of the core package at your SMS notification, see [Notifications and SMS](https://github.com/jtargosz/laravel-action-otp#notifications-and-sms).
 
@@ -125,7 +128,7 @@ public function test_deleting_a_customer_needs_the_code(): void
 }
 ```
 
-For random codes use `ActionOtp::fake()` and `ActionOtp::codeFor($email, FilamentActionOtp::purpose(ListCustomers::class, 'delete', $customer->getKey()))`.
+For random codes use `ActionOtp::fake()` and `ActionOtp::codeFor($email, FilamentActionOtp::purpose(ListCustomers::class, 'delete', $customer->getKey()))`. For a bulk action pass `bulk: true` instead of the record key.
 
 ## Translations
 
@@ -133,9 +136,10 @@ For random codes use `ActionOtp::fake()` and `ActionOtp::codeFor($email, Filamen
 
 ## Security
 
-- Codes are bound to the browser session and to the action (and record), and compared in constant time.
+- Codes are bound to the browser session, the user and the action (and record), and compared in constant time.
 - Wrong codes count toward the lockout of the core package (`max_attempts`, `throttle_seconds`).
-- Only a marker waits in the cache. The action itself runs in the request that verifies the code.
+- The action itself runs in the request that verifies the code, so it never waits in the cache. The pending code does, with a marker action and the notifiable (by default the user model), encrypted with `APP_KEY` by the core package. It stays for up to `ttl_minutes` plus `expired_grace_minutes` (20 minutes by default). To cache only an address, return a route from `notifyUsing()`, for example `Notification::route('mail', $user->email)`. The mail is then sent in the app locale.
+- Wrong codes still count, and a used code stays used, when the action runs in a database transaction that rolls back (`$panel->databaseTransactions()`).
 
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 

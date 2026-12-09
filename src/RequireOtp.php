@@ -9,6 +9,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Jtargosz\ActionOtp\Support\ActionPolicy;
+use Jtargosz\ActionOtp\Support\OtpResult;
 use Jtargosz\ActionOtp\Support\OtpStatus;
 use LogicException;
 
@@ -123,7 +124,10 @@ final class RequireOtp
             ->action($state->action);
 
         if ($schema === null && ! $confirmationRequired) {
-            $action->requiresConfirmation();
+            // Without a form the modal is a confirmation. Create and edit
+            // actions on resource pages and relation managers get their form
+            // from the page instead, so they keep their own modal.
+            $action->requiresConfirmation(static fn (Action $action): bool => $action->getHasActionsLivewire()?->getDefaultActionSchemaResolver($action) === null);
         }
 
         return $action;
@@ -143,7 +147,14 @@ final class RequireOtp
                 && OtpScope::for($mounted)->isRemembered($rememberFor))
             ->helperText(static function (HasActions $livewire): string {
                 $mounted = self::mountedAction($livewire);
-                $destination = $mounted === null ? null : OtpScope::for($mounted)->destination();
+                $scope = $mounted === null ? null : OtpScope::for($mounted);
+
+                // Nothing pending, e.g. the send cooldown held the code back.
+                if ($scope !== null && $scope->challenge() === null) {
+                    return self::withResendLabel('no_code');
+                }
+
+                $destination = $scope?->destination();
 
                 return $destination === null
                     ? (string) __('filament-action-otp::filament-action-otp.sent')
@@ -188,8 +199,9 @@ final class RequireOtp
                 }
 
                 $scope = OtpScope::for($mounted);
+                $challenge = $scope->challenge();
 
-                if ($scope->challenge() === null) {
+                if ($challenge === null) {
                     self::send($scope);
 
                     return;
@@ -203,7 +215,12 @@ final class RequireOtp
                     return;
                 }
 
-                self::notify($result->status, $result->message);
+                // The new code gets a full lifetime, so extend the session entry too.
+                if ($result->status === OtpStatus::Sent) {
+                    $scope->rememberPending($challenge);
+                }
+
+                self::notify($result);
             });
     }
 
@@ -215,20 +232,41 @@ final class RequireOtp
             $scope->rememberPending($result->challenge);
         }
 
-        self::notify($result->status, $result->message);
+        self::notify($result);
     }
 
-    private static function notify(OtpStatus $status, string $message): void
+    /**
+     * A send only fails as "throttled", which the core uses for both the send
+     * cooldown and the lockout. Its "too many attempts" text is wrong for the
+     * cooldown, so the user is told to wait and use the link instead.
+     */
+    private static function notify(OtpResult $result): void
     {
-        $notification = Notification::make()->body($message);
+        if ($result->status === OtpStatus::Sent) {
+            Notification::make()
+                ->success()
+                ->title(__('filament-action-otp::filament-action-otp.code_sent'))
+                ->body($result->message)
+                ->send();
 
-        if ($status === OtpStatus::Sent) {
-            $notification->success()->title(__('filament-action-otp::filament-action-otp.code_sent'));
-        } else {
-            $notification->warning()->title(__('filament-action-otp::filament-action-otp.code_not_sent'));
+            return;
         }
 
-        $notification->send();
+        Notification::make()
+            ->warning()
+            ->title(__('filament-action-otp::filament-action-otp.code_not_sent'))
+            ->body(self::withResendLabel('retry'))
+            ->send();
+    }
+
+    /**
+     * A line that points to the "Send a new code" link by its label.
+     */
+    private static function withResendLabel(string $key): string
+    {
+        return (string) __("filament-action-otp::filament-action-otp.{$key}", [
+            'resend' => __('filament-action-otp::filament-action-otp.resend'),
+        ]);
     }
 
     /**

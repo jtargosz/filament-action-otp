@@ -7,4 +7,6 @@ return [
     'failed' => 'Code refusé',
     'code_sent' => 'Code envoyé',
     'code_not_sent' => 'Code non envoyé',
+    'no_code' => 'Aucun code actif. Utilise « :resend » pour en recevoir un.',
+    'retry' => 'Attends un instant, puis utilise « :resend ».',
 ];

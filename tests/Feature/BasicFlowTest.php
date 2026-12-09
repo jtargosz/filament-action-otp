@@ -107,6 +107,13 @@ class BasicFlowTest extends TestCase
         $this->otp->assertSentTimes(OtpConfirmation::class, 1);
     }
 
+    public function test_an_action_without_a_form_gets_a_confirmation_modal(): void
+    {
+        $page = Livewire::test(ActionsPage::class)->mountAction('delete');
+
+        $this->assertTrue($page->instance()->getMountedAction()->isConfirmationRequired());
+    }
+
     public function test_calling_action_after_requires_otp_is_rejected(): void
     {
         $this->expectExceptionMessage('Call requiresOtp() last');
