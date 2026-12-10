@@ -1,10 +1,14 @@
 # Filament Action OTP
 
+<div class="filament-hidden">
+
 [![Tests](https://github.com/jtargosz/filament-action-otp/actions/workflows/tests.yml/badge.svg)](https://github.com/jtargosz/filament-action-otp/actions)
 [![Latest version](https://img.shields.io/packagist/v/jtargosz/filament-action-otp.svg)](https://packagist.org/packages/jtargosz/filament-action-otp)
 [![Downloads](https://img.shields.io/packagist/dt/jtargosz/filament-action-otp.svg)](https://packagist.org/packages/jtargosz/filament-action-otp)
 [![Filament 4 | 5](https://img.shields.io/badge/filament-4%20%7C%205-FDAE4B.svg)](https://filamentphp.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+</div>
 
 **Confirm dangerous Filament actions with a one-time code.** Add `->requiresOtp()` to a delete, export or bulk action. The user gets a code by mail (or SMS), types it into the modal, and only then the action runs.
 
