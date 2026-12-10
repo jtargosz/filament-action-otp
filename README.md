@@ -8,6 +8,8 @@
 [![Filament 4 | 5](https://img.shields.io/badge/filament-4%20%7C%205-FDAE4B.svg)](https://filamentphp.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+![A Filament delete modal asking for a one-time code before the action runs](art/action-otp.jpg)
+
 </div>
 
 **Confirm dangerous Filament actions with a one-time code.** Add `->requiresOtp()` to a delete, export or bulk action. The user gets a code by mail (or SMS), types it into the modal, and only then the action runs.

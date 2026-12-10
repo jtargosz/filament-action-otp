@@ -2,6 +2,7 @@
     "name": "jtargosz/filament-action-otp",
     "description": "Confirm dangerous Filament actions (delete, export, bulk actions) with a one-time code: ->requiresOtp()",
     "keywords": ["filament", "filament-plugin", "laravel", "otp", "one-time-code", "one-time-password", "2fa", "confirmation", "action", "verification-code"],
+    "homepage": "https://github.com/jtargosz/filament-action-otp",
     "type": "library",
     "license": "MIT",
     "authors": [
