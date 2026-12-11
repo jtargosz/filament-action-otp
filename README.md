@@ -25,7 +25,7 @@ Filament's built-in MFA protects the login. This plugin protects single actions 
 ## Requirements
 
 - PHP 8.3, 8.4 or 8.5
-- Laravel 12 or 13
+- Laravel 11.57 or later, 12 or 13. Laravel 11 works with PHP 8.3 and 8.4 and gets no security fixes since March 12, 2026, so upgrade when you can.
 - Filament 4 or 5
 - A persistent cache driver (file, database, redis). The array driver loses codes between requests.
 

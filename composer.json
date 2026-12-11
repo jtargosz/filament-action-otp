@@ -17,13 +17,13 @@
         "filament/notifications": "^4.17.1|^5.12.1",
         "filament/schemas": "^4.17.1|^5.12.1",
         "filament/support": "^4.17.1|^5.12.1",
-        "illuminate/support": "^12.0|^13.0",
-        "jtargosz/laravel-action-otp": "^2.3"
+        "illuminate/support": "^11.57|^12.0|^13.0",
+        "jtargosz/laravel-action-otp": "^2.4"
     },
     "require-dev": {
         "filament/tables": "^4.17.1|^5.12.1",
         "laravel/pint": "^1.0",
-        "orchestra/testbench": "^10.0|^11.0",
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
         "phpstan/phpstan": "^2.0",
         "phpunit/phpunit": "^11.0|^12.0|^13.0"
     },
@@ -45,15 +45,7 @@
         }
     },
     "config": {
-        "sort-packages": true,
-        "policy": {
-            "advisories": {
-                "ignore-id": {
-                    "PKSA-4hy6-m98j-dz9f": "Packagist range >=12.45.0|<13.27.0 matches every Laravel version, remove once fixed",
-                    "PKSA-8qx3-n5y5-vvnd": "Packagist range <11.44.1|>=12|<12.1.1 matches every Laravel version, remove once fixed"
-                }
-            }
-        }
+        "sort-packages": true
     },
     "minimum-stability": "stable",
     "prefer-stable": true

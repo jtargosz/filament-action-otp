@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 - 2026-12-11
+
+- Laravel 11 support (11.57 or later, PHP 8.3 and 8.4, Filament 4 and 5). Laravel 11 gets no security fixes since March 12, 2026, so upgrade when you can
+- Requires laravel-action-otp 2.4, which adds Laravel 11 and fixes two rollback bugs with the database cache store on Laravel 12 and 13: a wrong try made in a nested transaction that committed was lost when the outer transaction rolled back, and a rollback could run the after-commit callbacks of the rolled back transaction
+
 ## 1.1.0 - 2026-12-09
 
 Security fixes:
