@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1 - 2026-12-12
+
+- Requires laravel-action-otp 2.4.1, which fixes two rollback bugs that a Filament action with `databaseTransaction()` can hit: with a `failover` cache store that lists the database store first, a rolled back action undid wrong tries, the lockout and used codes, and a failed delivery left the send cooldown behind, so "Send a new code" was blocked
+- GitHub Actions are pinned to commit SHAs, and Dependabot waits 7 days before proposing a new version
+
 ## 1.2.0 - 2026-12-11
 
 - Laravel 11 support (11.57 or later, PHP 8.3 and 8.4, Filament 4 and 5). Laravel 11 gets no security fixes since March 12, 2026, so upgrade when you can

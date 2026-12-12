@@ -8,7 +8,7 @@
 [![Filament 4 | 5](https://img.shields.io/badge/filament-4%20%7C%205-FDAE4B.svg)](https://filamentphp.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![A Filament delete modal asking for a one-time code before the action runs](art/action-otp.jpg)
+![Deleting a record in a Filament panel: the modal asks for the one-time code before the delete runs](art/demo.gif)
 
 </div>
 
