@@ -11,6 +11,7 @@ use Filament\Schemas\Schema;
 use Jtargosz\ActionOtp\Support\ActionPolicy;
 use Jtargosz\ActionOtp\Support\OtpResult;
 use Jtargosz\ActionOtp\Support\OtpStatus;
+use Jtargosz\FilamentActionOtp\Events\ActionConfirmed;
 use LogicException;
 
 /**
@@ -24,6 +25,11 @@ use LogicException;
  * The field checks the code with peek(), so an error in another field keeps
  * the code. verify() consumes it right before the original action runs.
  *
+ * A condition ($when) decides per call whether a code is needed. It is checked
+ * when the modal opens, by the field and again on submit. When it holds only
+ * on submit, a before() wrapper sends the code and keeps the modal open, so the
+ * action's own before() hook and the action itself do not run yet.
+ *
  * @internal Use ->requiresOtp().
  */
 final class RequireOtp
@@ -31,8 +37,87 @@ final class RequireOtp
     public const FIELD = 'otp_code';
 
     /**
+     * The requiresOtp() macro. A second call, also one after
+     * ActionOtpPlugin::protect(), wraps the original closures again with the
+     * new settings instead of wrapping the wrappers. when: false restores
+     * the originals and marks the action, so protect() leaves it alone.
+     */
+    public static function configure(Action $action, ?int $rememberFor, bool|Closure $when): Action
+    {
+        $raw = ActionInternals::read($action);
+
+        $state = WrappedAction::of($raw['action']) ?? WrappedAction::of($raw['schema'])
+            ?? WrappedAction::of($raw['mount']) ?? WrappedAction::of($raw['before']);
+
+        $original = WrappedAction::of($raw['action'])->originalAction ?? OptOut::of($raw['action']) ?? $raw['action'];
+        $schema = ($wrapped = WrappedAction::of($raw['schema'])) !== null ? $wrapped->originalSchema : $raw['schema'];
+        $mount = ($wrapped = WrappedAction::of($raw['mount'])) !== null ? $wrapped->rawMount : $raw['mount'];
+        $before = ($wrapped = WrappedAction::of($raw['before'])) !== null ? $wrapped->originalBefore : $raw['before'];
+        $addedConfirmation = $state?->confirmation !== null && $raw['confirmation'] === $state->confirmation;
+
+        $original = $original instanceof Closure || is_string($original) ? $original : null;
+        $schema = $schema instanceof Closure || is_array($schema) ? $schema : null;
+        $mount = $mount instanceof Closure ? $mount : null;
+        $before = $before instanceof Closure ? $before : null;
+
+        // Put the originals back, so the new wrappers wrap them and not an earlier wrapper.
+        $action->action($original)->schema($schema)->mountUsing($mount)->before($before);
+
+        if ($addedConfirmation) {
+            $action->requiresConfirmation(false);
+        }
+
+        if ($when === false) {
+            if ($original instanceof Closure) {
+                $action->action(OptOut::wrap($original));
+            }
+
+            return $action;
+        }
+
+        return self::apply(
+            $action,
+            $rememberFor,
+            $schema,
+            $mount,
+            ! $addedConfirmation && ($raw['confirmation'] === true || $raw['confirmation'] instanceof Closure),
+            $when,
+            $before,
+        );
+    }
+
+    /**
+     * Runs right before a Filament action does (ActionCalling). An action that
+     * ActionOtpPlugin::protect() covers must still have the code check:
+     * if its chain replaced it after protect() applied it, stop here.
+     */
+    public static function guard(Action $action): void
+    {
+        // filament/filament is only suggested, and the plugin class needs it.
+        if (! interface_exists('Filament\\Contracts\\Plugin')) {
+            return;
+        }
+
+        $plugin = ActionOtpPlugin::current();
+
+        if ($plugin === null || ! $plugin->protects($action)) {
+            return;
+        }
+
+        $raw = ActionInternals::read($action)['action'];
+
+        if (WrappedAction::of($raw) !== null || OptOut::of($raw) !== null) {
+            return;
+        }
+
+        throw new LogicException("ActionOtpPlugin::protect() covers [{$action->getName()}], but its chain replaced action(), schema() or mountUsing() after protect() added the code check. Add ->requiresOtp() at the end of the chain, or ->requiresOtp(when: false) to leave this action without a code.");
+    }
+
+    /**
      * @param  array<mixed>|Closure|null  $schema  the action's schema before requiresOtp()
      * @param  Closure|null  $mountUsing  the action's mountUsing before requiresOtp()
+     * @param  bool|Closure  $when  whether a call needs a code, evaluated with the action's injections
+     * @param  Closure|null  $before  the action's before() hook before requiresOtp()
      */
     public static function apply(
         Action $action,
@@ -40,6 +125,8 @@ final class RequireOtp
         array|Closure|null $schema,
         ?Closure $mountUsing,
         bool $confirmationRequired,
+        bool|Closure $when = true,
+        ?Closure $before = null,
     ): Action {
         $original = $action->getActionFunction();
 
@@ -51,7 +138,7 @@ final class RequireOtp
             );
         }
 
-        $state = new WrappedAction($original, $schema, $mountUsing ?? $action->getMountUsing(), $rememberFor);
+        $state = new WrappedAction($original, $schema, $mountUsing ?? $action->getMountUsing(), $rememberFor, $when, $before, $mountUsing);
 
         $state->mount = static function (Action $action, ?Schema $schema = null) use ($state): void {
             $state->assertIntact($action);
@@ -61,6 +148,10 @@ final class RequireOtp
             $scope = OtpScope::for($action);
 
             if ($scope->isRemembered($state->rememberFor) || $scope->challenge() !== null) {
+                return;
+            }
+
+            if (! self::asks($action, $state, self::typedData($action))) {
                 return;
             }
 
@@ -80,7 +171,7 @@ final class RequireOtp
                 ? null
                 : $action->evaluate($originalSchema, ['form' => $schema, 'schema' => $schema, 'infolist' => $schema]);
 
-            $field = self::field($state->rememberFor);
+            $field = self::field($state);
 
             if ($components instanceof Schema) {
                 return $components->components([...$components->getComponents(withHidden: true), $field]);
@@ -92,9 +183,14 @@ final class RequireOtp
         $state->action = static function (Action $action, ?Schema $schema = null) use ($state): mixed {
             $state->assertIntact($action);
 
-            $scope = OtpScope::for($action);
+            if (! self::asks($action, $state)) {
+                return $action->evaluate($state->originalAction, ['form' => $schema, 'schema' => $schema]);
+            }
 
-            if (! $scope->isRemembered($state->rememberFor)) {
+            $scope = OtpScope::for($action);
+            $remembered = $scope->isRemembered($state->rememberFor);
+
+            if (! $remembered) {
                 $code = $action->getRawData()[self::FIELD] ?? null;
                 $result = is_string($code) && trim($code) !== '' ? $scope->otp()->verify($code) : null;
 
@@ -115,6 +211,18 @@ final class RequireOtp
                 }
             }
 
+            event(new ActionConfirmed(
+                $scope->user,
+                $scope->identifier,
+                $action->getLivewire()::class,
+                (string) $action->getName(),
+                $scope->recordKey,
+                $action->getModel(),
+                $action->isBulk(),
+                $remembered,
+                $scope->purpose,
+            ));
+
             return $action->evaluate($state->originalAction, ['form' => $schema, 'schema' => $schema]);
         };
 
@@ -123,49 +231,85 @@ final class RequireOtp
             ->schema($state->schema)
             ->action($state->action);
 
+        if ($when instanceof Closure) {
+            $state->before = static function (Action $action) use ($state): mixed {
+                $state->assertIntact($action);
+
+                $scope = OtpScope::for($action);
+
+                // The condition holds only now, so no code went out when the
+                // modal opened. Send one and keep the modal open. Halting
+                // commits a database transaction of the action, so the code stays.
+                if (! $scope->isRemembered($state->rememberFor) && $scope->challenge() === null && self::asks($action, $state)) {
+                    self::send($scope);
+
+                    $action->halt();
+                }
+
+                return $state->originalBefore === null ? null : $action->evaluate($state->originalBefore);
+            };
+
+            $action->before($state->before);
+        }
+
         if ($schema === null && ! $confirmationRequired) {
             // Without a form the modal is a confirmation. Create and edit
             // actions on resource pages and relation managers get their form
             // from the page instead, so they keep their own modal.
-            $action->requiresConfirmation(static fn (Action $action): bool => $action->getHasActionsLivewire()?->getDefaultActionSchemaResolver($action) === null);
+            $state->confirmation = static fn (Action $action): bool => $action->getHasActionsLivewire()?->getDefaultActionSchemaResolver($action) === null;
+
+            $action->requiresConfirmation($state->confirmation);
         }
 
         return $action;
     }
 
-    private static function field(?int $rememberFor): TextInput
+    private static function field(WrappedAction $state): TextInput
     {
         $policy = ActionPolicy::forClass(OtpConfirmation::class);
 
         $field = TextInput::make(self::FIELD)
             ->label(__('action-otp::action-otp.ui.code_label'))
-            ->required()
+            ->required($state->when instanceof Closure
+                // Without a pending code the submit sends one, see the before() wrapper.
+                ? static fn (HasActions $livewire): bool => ($mounted = self::protectedAction($livewire)) === null
+                    || (OtpScope::for($mounted)->challenge() !== null && self::asks($mounted, $state, self::typedData($mounted)))
+                : true)
             ->autocomplete('one-time-code')
             ->maxLength($policy->length)
             ->dehydrated(false)
-            ->hidden(static fn (HasActions $livewire): bool => ($mounted = self::mountedAction($livewire)) !== null
-                && OtpScope::for($mounted)->isRemembered($rememberFor))
-            ->helperText(static function (HasActions $livewire): string {
-                $mounted = self::mountedAction($livewire);
-                $scope = $mounted === null ? null : OtpScope::for($mounted);
+            ->hidden(static function (HasActions $livewire) use ($state): bool {
+                $mounted = self::protectedAction($livewire);
 
-                // Nothing pending, e.g. the send cooldown held the code back.
-                if ($scope !== null && $scope->challenge() === null) {
-                    return self::withResendLabel('no_code');
+                if ($mounted === null) {
+                    return false;
                 }
 
-                $destination = $scope?->destination();
+                $scope = OtpScope::for($mounted);
 
-                return $destination === null
-                    ? (string) __('filament-action-otp::filament-action-otp.sent')
-                    : (string) __('filament-action-otp::filament-action-otp.sent_to', ['destination' => $destination]);
+                if ($scope->isRemembered($state->rememberFor)) {
+                    return true;
+                }
+
+                // A pending code keeps the field, so a code that went out can still be typed.
+                return $scope->challenge() === null && ! self::asks($mounted, $state, self::typedData($mounted));
             })
-            ->rule(static fn (HasActions $livewire): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($livewire): void {
+            ->helperText(static function (HasActions $livewire): string {
                 $mounted = self::mountedAction($livewire);
+
+                return self::hint($mounted === null ? null : OtpScope::for($mounted));
+            })
+            ->rule(static fn (HasActions $livewire): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($livewire, $state): void {
+                $mounted = self::protectedAction($livewire);
 
                 if ($mounted === null || ! is_string($value)) {
                     $fail((string) __('action-otp::action-otp.mismatch'));
 
+                    return;
+                }
+
+                // This call needs no code, so a typed one is ignored and not counted.
+                if (! self::asks($mounted, $state, self::typedData($mounted))) {
                     return;
                 }
 
@@ -194,37 +338,66 @@ final class RequireOtp
             ->action(static function (HasActions $livewire): void {
                 $mounted = self::protectedAction($livewire);
 
-                if ($mounted === null) {
-                    return;
+                if ($mounted !== null) {
+                    self::resend(OtpScope::for($mounted));
                 }
-
-                $scope = OtpScope::for($mounted);
-                $challenge = $scope->challenge();
-
-                if ($challenge === null) {
-                    self::send($scope);
-
-                    return;
-                }
-
-                $result = $scope->otp()->resend();
-
-                if ($result->status === OtpStatus::Empty) {
-                    self::send($scope);
-
-                    return;
-                }
-
-                // The new code gets a full lifetime, so extend the session entry too.
-                if ($result->status === OtpStatus::Sent) {
-                    $scope->rememberPending($challenge);
-                }
-
-                self::notify($result);
             });
     }
 
-    private static function send(OtpScope $scope): void
+    /**
+     * The line under the code field: where the code went, or that none is pending.
+     *
+     * @internal Also used by Pages\ConfirmOtp.
+     */
+    public static function hint(?OtpScope $scope): string
+    {
+        // Nothing pending, e.g. the send cooldown held the code back.
+        if ($scope !== null && $scope->challenge() === null) {
+            return self::withResendLabel('no_code');
+        }
+
+        $destination = $scope?->destination();
+
+        return $destination === null
+            ? (string) __('filament-action-otp::filament-action-otp.sent')
+            : (string) __('filament-action-otp::filament-action-otp.sent_to', ['destination' => $destination]);
+    }
+
+    /**
+     * A new code for the pending challenge, or a first one when nothing is pending.
+     *
+     * @internal Also used by Pages\ConfirmOtp.
+     */
+    public static function resend(OtpScope $scope): void
+    {
+        $challenge = $scope->challenge();
+
+        if ($challenge === null) {
+            self::send($scope);
+
+            return;
+        }
+
+        $result = $scope->otp()->resend();
+
+        if ($result->status === OtpStatus::Empty) {
+            self::send($scope);
+
+            return;
+        }
+
+        // The new code gets a full lifetime, so extend the session entry too.
+        if ($result->status === OtpStatus::Sent) {
+            $scope->rememberPending($challenge);
+        }
+
+        self::notify($result);
+    }
+
+    /**
+     * @internal Also used by Pages\ConfirmOtp.
+     */
+    public static function send(OtpScope $scope): void
     {
         $result = $scope->otp()->send(new OtpConfirmation, $scope->notifiable());
 
@@ -267,6 +440,35 @@ final class RequireOtp
         return (string) __("filament-action-otp::filament-action-otp.{$key}", [
             'resend' => __('filament-action-otp::filament-action-otp.resend'),
         ]);
+    }
+
+    /**
+     * Whether this call needs a code. The condition gets the injections of
+     * the action ($record, $records, $data, $arguments, $livewire, ...).
+     *
+     * @param  array<string, mixed>|null  $data  the form state for $data, null for the validated data of the action
+     */
+    private static function asks(Action $action, WrappedAction $state, ?array $data = null): bool
+    {
+        if (is_bool($state->when)) {
+            return $state->when;
+        }
+
+        return (bool) $action->evaluate($state->when, $data === null ? [] : ['data' => $data]);
+    }
+
+    /**
+     * The form state as typed so far, without the code field.
+     *
+     * @return array<string, mixed>
+     */
+    private static function typedData(Action $action): array
+    {
+        $data = $action->getRawData();
+
+        unset($data[self::FIELD]);
+
+        return $data;
     }
 
     /**

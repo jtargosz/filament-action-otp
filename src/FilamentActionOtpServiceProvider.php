@@ -4,6 +4,8 @@ namespace Jtargosz\FilamentActionOtp;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\Events\ActionCalling;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
 class FilamentActionOtpServiceProvider extends ServiceProvider
@@ -18,17 +20,21 @@ class FilamentActionOtpServiceProvider extends ServiceProvider
             ], 'filament-action-otp-lang');
         }
 
-        Action::macro('requiresOtp', function (?int $rememberFor = null): Action {
+        Action::macro('requiresOtp', function (?int $rememberFor = null, bool|Closure $when = true): Action {
             /** @var Action $this */ // @phpstan-ignore varTag.nativeType
-            $raw = ActionInternals::read($this);
+            return RequireOtp::configure($this, $rememberFor, $when);
+        });
 
-            return RequireOtp::apply(
-                $this,
-                $rememberFor,
-                $raw['schema'] instanceof Closure || is_array($raw['schema']) ? $raw['schema'] : null,
-                $raw['mount'] instanceof Closure ? $raw['mount'] : null,
-                $raw['confirmation'] === true || $raw['confirmation'] instanceof Closure,
-            );
+        // ActionOtpPlugin::protect() adds the code check when an action is
+        // made. This stops a covered action whose chain removed it again.
+        // Filament dispatches it by class name with the action as the payload.
+        // An ActionCalling object works too, in case a release dispatches one.
+        Event::listen(ActionCalling::class, static function (mixed $payload): void {
+            $action = $payload instanceof ActionCalling ? $payload->getAction() : $payload;
+
+            if ($action instanceof Action) {
+                RequireOtp::guard($action);
+            }
         });
     }
 }

@@ -33,6 +33,7 @@ final class OtpScope
         public readonly string $identifier,
         public readonly string $purpose,
         private readonly string $rememberPurpose,
+        public readonly ?string $recordKey = null,
     ) {}
 
     public static function for(Action $action): self
@@ -49,7 +50,19 @@ final class OtpScope
             FilamentActionOtp::purpose($livewire, $name, $recordKey, $bulk),
             // Remembered per action, not per record: all records share one entry.
             FilamentActionOtp::purpose($livewire, $name, $recordKey === null ? null : '*', $bulk),
+            $recordKey,
         );
+    }
+
+    /**
+     * The scope of the page confirmation of one panel (RequiresOtpConfirmation).
+     */
+    public static function forPage(string $panelId): self
+    {
+        $user = self::user();
+        $purpose = 'filament:page:'.$panelId;
+
+        return new self($user, self::identifier($user), $purpose, $purpose);
     }
 
     public function otp(): ManagesCodes
@@ -197,7 +210,7 @@ final class OtpScope
     {
         $facade = 'Filament\\Facades\\Filament';
 
-        if (! class_exists($facade) || $facade::getCurrentPanel() === null) {
+        if (! class_exists($facade) || ! app()->bound('filament') || $facade::getCurrentPanel() === null) {
             return null;
         }
 

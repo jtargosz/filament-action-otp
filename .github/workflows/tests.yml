@@ -47,7 +47,8 @@ jobs:
             "filament/notifications:${{ matrix.filament-version }}" "filament/schemas:${{ matrix.filament-version }}" \
             "filament/support:${{ matrix.filament-version }}" \
             --no-update --no-interaction
-          composer require --dev "orchestra/testbench:${{ matrix.testbench }}" "filament/tables:${{ matrix.filament-version }}" --no-update --no-interaction
+          composer require --dev "orchestra/testbench:${{ matrix.testbench }}" "filament/tables:${{ matrix.filament-version }}" \
+            "filament/filament:${{ matrix.filament-version }}" --no-update --no-interaction
       - run: composer update --no-interaction --prefer-dist ${{ matrix.dependencies == 'lowest' && '--prefer-lowest --prefer-stable' || '' }}
         env:
           # Lowest versions of Laravel carry known advisories on purpose. Laravel 11 gets no

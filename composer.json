@@ -1,7 +1,7 @@
 {
     "name": "jtargosz/filament-action-otp",
     "description": "Confirm dangerous Filament actions (delete, export, bulk actions) with a one-time code: ->requiresOtp()",
-    "keywords": ["filament", "filament-plugin", "laravel", "otp", "one-time-code", "one-time-password", "2fa", "confirmation", "action", "verification-code"],
+    "keywords": ["filament", "filament-plugin", "filament-v4", "filament-v5", "laravel", "otp", "one-time-code", "one-time-password", "2fa", "confirmation", "action", "verification-code", "step-up-authentication", "sudo-mode", "password-confirmation"],
     "homepage": "https://github.com/jtargosz/filament-action-otp",
     "type": "library",
     "license": "MIT",
@@ -21,11 +21,15 @@
         "jtargosz/laravel-action-otp": "^2.4.1"
     },
     "require-dev": {
+        "filament/filament": "^4.17.1|^5.12.1",
         "filament/tables": "^4.17.1|^5.12.1",
         "laravel/pint": "^1.0",
         "orchestra/testbench": "^9.0|^10.0|^11.0",
         "phpstan/phpstan": "^2.0",
         "phpunit/phpunit": "^11.0|^12.0|^13.0"
+    },
+    "suggest": {
+        "filament/filament": "Needed for ActionOtpPlugin and RequiresOtpConfirmation, which ask for a code before a page or resource opens"
     },
     "autoload": {
         "psr-4": {
@@ -41,6 +45,11 @@
         "laravel": {
             "providers": [
                 "Jtargosz\\FilamentActionOtp\\FilamentActionOtpServiceProvider"
+            ]
+        },
+        "phpstan": {
+            "includes": [
+                "extension.neon"
             ]
         }
     },

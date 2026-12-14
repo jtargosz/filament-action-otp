@@ -16,16 +16,17 @@ use Filament\Actions\Action;
 final class ActionInternals
 {
     /**
-     * @return array{action: mixed, schema: mixed, mount: mixed, confirmation: mixed}
+     * @return array{action: mixed, schema: mixed, mount: mixed, confirmation: mixed, before: mixed}
      */
     public static function read(Action $action): array
     {
-        /** @var Closure(Action): array{action: mixed, schema: mixed, mount: mixed, confirmation: mixed} $reader */
+        /** @var Closure(Action): array{action: mixed, schema: mixed, mount: mixed, confirmation: mixed, before: mixed} $reader */
         $reader = Closure::bind(static fn (Action $action): array => [
             'action' => $action->action,
             'schema' => $action->schema,
             'mount' => $action->mountUsing,
             'confirmation' => $action->isConfirmationRequired,
+            'before' => $action->before,
         ], null, Action::class);
 
         return $reader($action);

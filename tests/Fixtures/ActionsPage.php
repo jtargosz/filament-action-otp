@@ -48,6 +48,50 @@ class ActionsPage extends Component implements HasActions, HasSchemas
             ->requiresOtp(rememberFor: 60);
     }
 
+    public function payAction(): Action
+    {
+        return Action::make('pay')
+            ->schema([TextInput::make('amount')->numeric()->required()])
+            ->fillForm(fn (array $arguments): array => ['amount' => $arguments['amount'] ?? null])
+            ->before(function (): void {
+                $this->calls[] = 'before';
+            })
+            ->action(function (array $data): void {
+                $this->calls[] = 'pay:'.$data['amount'];
+            })
+            ->requiresOtp(when: fn (array $data): bool => (int) ($data['amount'] ?? 0) > 1000);
+    }
+
+    public function payRememberedAction(): Action
+    {
+        return Action::make('payRemembered')
+            ->schema([TextInput::make('amount')->numeric()->required()])
+            ->fillForm(fn (array $arguments): array => ['amount' => $arguments['amount'] ?? null])
+            ->action(function (array $data): void {
+                $this->calls[] = 'pay:'.$data['amount'];
+            })
+            ->requiresOtp(rememberFor: 300, when: fn (array $data): bool => (int) ($data['amount'] ?? 0) > 1000);
+    }
+
+    public function offAction(): Action
+    {
+        return Action::make('off')
+            ->action(function (): void {
+                $this->calls[] = 'off';
+            })
+            ->requiresOtp(when: false);
+    }
+
+    public function wrongOrderWhenAction(): Action
+    {
+        return Action::make('wrongOrderWhen')
+            ->action(fn () => null)
+            ->requiresOtp(when: fn (): bool => true)
+            ->before(function (): void {
+                $this->calls[] = 'unguarded';
+            });
+    }
+
     public function wrongOrderAction(): Action
     {
         return Action::make('wrongOrder')
@@ -65,6 +109,9 @@ class ActionsPage extends Component implements HasActions, HasSchemas
                 {{ $this->deleteAction }}
                 {{ $this->reasonAction }}
                 {{ $this->rememberAction }}
+                {{ $this->payAction }}
+                {{ $this->payRememberedAction }}
+                {{ $this->offAction }}
                 <x-filament-actions::modals />
             </div>
             BLADE;

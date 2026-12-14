@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0 - 2026-12-14
+
+Added:
+- `requiresOtp(when: ...)` asks for a code only when a condition holds, for example for important records, for bulk actions on more than a few rows or for amounts above a limit. The closure gets the usual action injections (`$record`, `$records`, `$data`, `$arguments`). When the condition holds only once the form is submitted, the modal sends the code and stays open, before `before()` hooks and the action run. `when: false` leaves the action as it is
+- PHPStan extension: `requiresOtp()` is known with its parameters and returns the class it was called on, so `DeleteAction::make()->requiresOtp()` stays a `DeleteAction`. With `phpstan/extension-installer` it loads by itself, otherwise include `vendor/jtargosz/filament-action-otp/extension.neon`
+- `Jtargosz\FilamentActionOtp\Events\ActionConfirmed` is dispatched when a protected action passed the code check and is about to run, after a correct code or within a remembered confirmation. It carries the user, the identifier, the Livewire component, the action name, the record key, the model class, `bulk`, `remembered` and the purpose, for an audit log
+- Page and resource protection: with `ActionOtpPlugin::make()` in the panel, a page or resource that uses `RequiresOtpConfirmation` opens only after a code typed on a confirm page. The confirmation lasts `confirmationTimeout()` seconds (default: `confirm_timeout` of laravel-action-otp, 900), and a page or resource can set its own with `protected static ?int $otpConfirmationTimeout`. JSON requests get 423. Needs `filament/filament`, which is now suggested; actions alone still work without it
+- `ActionOtpPlugin::make()->protect([DeleteAction::class, ...], rememberFor: ...)` adds `requiresOtp()` to every action of these classes in the panel, also to subclasses. An action can call `->requiresOtp()` with its own settings or `->requiresOtp(when: false)` to need no code. An action whose chain replaces `action()`, `schema()` or `mountUsing()` afterwards stops with a `LogicException` instead of running without a code
+- Calling `requiresOtp()` twice wraps the action once, with the settings of the last call
+- Laravel Boost guidelines in `resources/boost/guidelines/core.blade.php`, loaded by `php artisan boost:install`
+
 ## 1.2.1 - 2026-12-12
 
 - Requires laravel-action-otp 2.4.1, which fixes two rollback bugs that a Filament action with `databaseTransaction()` can hit: with a `failover` cache store that lists the database store first, a rolled back action undid wrong tries, the lockout and used codes, and a failed delivery left the send cooldown behind, so "Send a new code" was blocked

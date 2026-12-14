@@ -45,6 +45,9 @@ abstract class TestCase extends Base
             'Filament\Notifications\NotificationsServiceProvider',
             'Filament\QueryBuilder\QueryBuilderServiceProvider',
             'Filament\Tables\TablesServiceProvider',
+            // filament/filament is only suggested. When it is installed, as for the page tests, boot it like an app does.
+            'Filament\Widgets\WidgetsServiceProvider',
+            'Filament\FilamentServiceProvider',
             'Jtargosz\ActionOtp\ActionOtpServiceProvider',
             'Jtargosz\FilamentActionOtp\FilamentActionOtpServiceProvider',
         ], 'class_exists'));

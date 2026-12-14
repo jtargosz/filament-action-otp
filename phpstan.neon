@@ -2,3 +2,8 @@ parameters:
     level: 6
     paths:
         - src
+    ignoreErrors:
+        # The trait is used by the pages and resources of an app, never inside src.
+        -
+            identifier: trait.unused
+            path: src/RequiresOtpConfirmation.php

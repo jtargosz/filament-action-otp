@@ -22,6 +22,13 @@ return new class extends Migration
             $table->timestamps();
         });
 
+        Schema::create('notes', function (Blueprint $table): void {
+            $table->id();
+            $table->string('title');
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
         Schema::create('exports', function (Blueprint $table): void {
             $table->id();
             $table->timestamp('completed_at')->nullable();

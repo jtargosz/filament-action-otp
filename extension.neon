@@ -1,0 +1,5 @@
+services:
+    -
+        class: Jtargosz\FilamentActionOtp\PHPStan\RequiresOtpMethodExtension
+        tags:
+            - phpstan.broker.methodsClassReflectionExtension

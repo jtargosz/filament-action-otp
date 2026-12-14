@@ -18,7 +18,7 @@
 DeleteAction::make()->requiresOtp()
 ```
 
-Filament's built-in MFA protects the login. This plugin protects single actions after login: deleting records, exporting customer data, refunding an order.
+Filament's built-in MFA protects the login. This plugin protects single actions after login: deleting records, exporting customer data, refunding an order. It can also guard whole pages and resources, like password confirmation but with a code, so users who sign in with a passkey, Socialite or SSO and have no password can confirm too.
 
 > Built on [laravel-action-otp](https://github.com/jtargosz/laravel-action-otp), which handles code generation, expiry, attempt lockout, send cooldown and the translated mail. Use it directly for OTP flows outside Filament: registration, password reset, login 2FA.
 
@@ -26,7 +26,7 @@ Filament's built-in MFA protects the login. This plugin protects single actions 
 
 - PHP 8.3, 8.4 or 8.5
 - Laravel 11.57 or later, 12 or 13. Laravel 11 works with PHP 8.3 and 8.4 and gets no security fixes since March 12, 2026, so upgrade when you can.
-- Filament 4 or 5
+- Filament 4 or 5. Actions need only `filament/actions`. The panel plugin (pages, resources and `protect()`) needs `filament/filament`.
 - A persistent cache driver (file, database, redis). The array driver loses codes between requests.
 
 ## Install
@@ -35,7 +35,20 @@ Filament's built-in MFA protects the login. This plugin protects single actions 
 composer require jtargosz/filament-action-otp
 ```
 
-That's it. The code is sent with the default mail of `laravel-action-otp`. To change it, publish its config: `php artisan vendor:publish --tag=action-otp-config`.
+That's it for actions. The code is sent with the default mail of `laravel-action-otp`. To change it, publish its config: `php artisan vendor:publish --tag=action-otp-config`.
+
+For pages, resources and `protect()`, also add the plugin to the panel:
+
+```php
+use Jtargosz\FilamentActionOtp\ActionOtpPlugin;
+
+public function panel(Panel $panel): Panel
+{
+    return $panel
+        // ...
+        ->plugin(ActionOtpPlugin::make());
+}
+```
 
 ## Usage
 
@@ -89,9 +102,110 @@ DeleteAction::make()->requiresOtp(rememberFor: 300) // seconds
 
 The confirmation is remembered per user, action and session, not per record. Record, bulk and header actions are remembered separately, so confirming one row does not unlock the bulk delete. Without `rememberFor` every call needs a new code.
 
+### Ask only when needed
+
+`when` decides per call whether a code is needed:
+
+```php
+// Only for published posts
+DeleteAction::make()->requiresOtp(when: fn (Post $record): bool => $record->is_published)
+
+// Only for bulk deletes of more than 10 rows
+DeleteBulkAction::make()->requiresOtp(when: fn (Collection $records): bool => $records->count() > 10)
+
+// Only for refunds above a limit, from the modal form
+Action::make('refund')
+    ->schema([TextInput::make('amount')->numeric()->required()])
+    ->action(fn (Order $record, array $data) => $record->refund($data['amount']))
+    ->requiresOtp(when: fn (array $data): bool => ($data['amount'] ?? 0) > 1000)
+
+// From a config flag
+DeleteAction::make()->requiresOtp(when: config('app.confirm_deletes'))
+```
+
+The closure gets the usual action injections: `$record`, `$records`, `$data`, `$arguments`, `$livewire`. It is checked when the modal opens and again on submit. When it holds only once the form is submitted (the amount went up), the modal sends the code and stays open, before `before()` hooks and the action run. When it stops holding, the action runs without a code. `when: false` leaves the action without a code.
+
 ### Call it last
 
-`requiresOtp()` wraps the action's `action()`, `schema()` and `mountUsing()`. Calling one of these after it would remove the code check, so the plugin throws a `LogicException` when the action opens. Wizard actions are not supported.
+`requiresOtp()` wraps the action's `action()`, `schema()` and `mountUsing()`, and with a `when` closure also `before()`. Calling one of these after it would remove the code check, so the plugin throws a `LogicException` when the action opens. Wizard actions are not supported.
+
+## Protect every delete action in a panel
+
+Instead of adding `requiresOtp()` to each action, cover action classes for the whole panel:
+
+```php
+use Filament\Actions\DeleteAction;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\ExportAction;
+use Filament\Actions\ForceDeleteAction;
+
+ActionOtpPlugin::make()
+    ->protect([
+        DeleteAction::class,
+        DeleteBulkAction::class,
+        ForceDeleteAction::class,
+        ExportAction::class,
+    ], rememberFor: 300)
+```
+
+Every action of these classes in this panel asks for a code, also subclasses, without changes in the resources. Other panels keep their actions as they are. An action can still call `->requiresOtp()` with its own settings, or `->requiresOtp(when: false)` to need no code.
+
+`protect()` adds the check when an action is made, so the rest of its chain runs after it. Labels, notifications, `using()`, `before()` and `after()` are fine. A chain that replaces `action()`, `schema()` or `mountUsing()`, for example `DeleteAction::make()->action(...)`, would remove the check, so that action stops with a `LogicException` instead of running without a code. Add `->requiresOtp()` at the end of that chain.
+
+In tests, boot the panel first, so its plugins run: `Filament::setCurrentPanel('admin'); Filament::bootCurrentPanel();`.
+
+## Protect pages and resources
+
+With the plugin in the panel, add the trait to a resource or page:
+
+```php
+use Jtargosz\FilamentActionOtp\RequiresOtpConfirmation;
+
+class PayoutResource extends Resource
+{
+    use RequiresOtpConfirmation;
+
+    protected static ?int $otpConfirmationTimeout = 300; // optional, seconds
+}
+```
+
+Opening the resource (or page) sends a code once and shows a confirm page at `/admin/otp/confirm`. After the right code the user lands on the page they opened. The confirmation lasts for the `$otpConfirmationTimeout` of the class, then the `confirmationTimeout()` of the plugin, then the `confirm_timeout` of laravel-action-otp (900 seconds). It is kept per user, panel and session. JSON requests get 423.
+
+```php
+ActionOtpPlugin::make()
+    ->confirmationTimeout(600)
+    ->routeUri('confirm-code')   // default: otp/confirm
+    ->routeName('confirm-code')  // default: otp-confirm
+```
+
+The check runs when a page opens. Livewire requests on a page that is already open are not checked again. If the class overrides `getRouteMiddleware()`, that method replaces the one of the trait, so add `Jtargosz\FilamentActionOtp\Http\Middleware\EnsureOtpConfirmed::using($panel->getId(), $seconds)` there yourself.
+
+Moving from [filament-password-confirmation](https://github.com/juliomotol/filament-password-confirmation): use `ActionOtpPlugin` instead of `FilamentPasswordConfirmationPlugin`, `RequiresOtpConfirmation` instead of `RequiresPasswordConfirmation`, and `$otpConfirmationTimeout` instead of `$passwordTimeout`.
+
+## Audit log
+
+`Jtargosz\FilamentActionOtp\Events\ActionConfirmed` is dispatched when a protected action passed the code check and is about to run, after a correct code or within a remembered confirmation. It is not dispatched for a wrong code or for a call that needs no code. With [spatie/laravel-activitylog](https://github.com/spatie/laravel-activitylog):
+
+```php
+use Illuminate\Support\Facades\Event;
+use Jtargosz\FilamentActionOtp\Events\ActionConfirmed;
+
+// AppServiceProvider::boot()
+Event::listen(function (ActionConfirmed $event): void {
+    activity('otp')
+        ->causedBy($event->user)
+        ->withProperties([
+            'action' => $event->action,
+            'model' => $event->model,
+            'record' => $event->recordKey,
+            'bulk' => $event->bulk,
+            'remembered' => $event->remembered,
+        ])
+        ->log("Confirmed {$event->action} with a one-time code");
+});
+```
+
+The event carries the user, the identifier, the Livewire component class, the action name, the record key (null for bulk and header actions), the model class, `bulk`, `remembered` and the purpose. Listeners run before the action, so the record still exists. The values are plain, so queued listeners work.
 
 ## Who gets the code
 
@@ -112,6 +226,15 @@ For SMS, point the `notification` config of the core package at your SMS notific
 ## Settings
 
 Code length, format, lifetime, attempts and cooldown come from `config/action-otp.php` of the core package. Throttling is per user identifier across all actions.
+
+## PHPStan
+
+The plugin ships a PHPStan extension (PHPStan 1.12 and 2), so `->requiresOtp()` is known with its parameters and returns the class it was called on: `DeleteAction::make()->requiresOtp()` stays a `DeleteAction`. With [phpstan/extension-installer](https://github.com/phpstan/extension-installer) it loads by itself. Otherwise include it:
+
+```neon
+includes:
+    - vendor/jtargosz/filament-action-otp/extension.neon
+```
 
 ## Testing
 
@@ -138,7 +261,7 @@ For random codes use `ActionOtp::fake()` and `ActionOtp::codeFor($email, Filamen
 
 ## Translations
 
-`en`, `pl`, `de`, `es`, `fr`, `it`, `nl` and `pt`. Publish with `php artisan vendor:publish --tag=filament-action-otp-lang`.
+`en`, `pl`, `de`, `es`, `fr`, `it`, `nl` and `pt`. Publish with `php artisan vendor:publish --tag=filament-action-otp-lang`. The confirm page uses the texts of laravel-action-otp.
 
 ## Security
 
