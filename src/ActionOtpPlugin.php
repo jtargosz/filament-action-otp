@@ -8,7 +8,9 @@ use Filament\Facades\Filament;
 use Filament\Panel;
 use Illuminate\Support\Facades\Route;
 use InvalidArgumentException;
+use Jtargosz\FilamentActionOtp\Http\Middleware\EnsureOtpConfirmed;
 use Jtargosz\FilamentActionOtp\Pages\ConfirmOtp;
+use Livewire\Livewire;
 
 /**
  * Adds the page that asks for a one-time code to a panel. Pages and
@@ -78,6 +80,10 @@ class ActionOtpPlugin implements Plugin
     public function register(Panel $panel): void
     {
         $panel->authenticatedRoutes(fn () => Route::get($this->routeUri, ConfirmOtp::class)->name($this->routeName));
+
+        // Livewire requests of an open protected page run the check again,
+        // so the page stops working once the confirmation expires.
+        Livewire::addPersistentMiddleware([EnsureOtpConfirmed::class]);
     }
 
     /**
@@ -91,7 +97,7 @@ class ActionOtpPlugin implements Plugin
         foreach ($this->protectedActions as $class) {
             // Important configurations run after setUp() of every subclass.
             $class::configureUsing(
-                static fn (Action $action): Action => RequireOtp::configure($action, $rememberFor, true),
+                static fn (Action $action): Action => RequireOtp::protect($action, $rememberFor),
                 isImportant: true,
             );
         }
@@ -99,9 +105,11 @@ class ActionOtpPlugin implements Plugin
 
     /**
      * Adds requiresOtp() to every action of these classes (and their
-     * subclasses) in this panel, for example all delete actions. An action
-     * can still call ->requiresOtp() with its own settings, or
-     * ->requiresOtp(when: false) to need no code.
+     * subclasses) in this panel, for example all delete actions. Bulk
+     * actions are separate classes: DeleteBulkAction, ForceDeleteBulkAction
+     * and ExportBulkAction extend BulkAction, not the record actions. An
+     * action that calls ->requiresOtp() itself keeps its own settings, and
+     * ->requiresOtp(when: false) needs no code.
      *
      * @param  array<int, string>  $actions  action classes, e.g. [DeleteAction::class, DeleteBulkAction::class]
      */

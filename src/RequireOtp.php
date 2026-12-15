@@ -87,9 +87,29 @@ final class RequireOtp
     }
 
     /**
+     * ActionOtpPlugin::protect(), run when an action of a covered class is
+     * made. An action that already called requiresOtp() (in setUp() or a
+     * configureUsing() of the app) keeps its own settings, and one that opted
+     * out with when: false stays out. An action without an action() closure
+     * yet, such as ViewAction, is left as it is: guard() stops it if its
+     * chain adds one later.
+     */
+    public static function protect(Action $action, ?int $rememberFor): Action
+    {
+        $raw = ActionInternals::read($action);
+
+        if (! $raw['action'] instanceof Closure || WrappedAction::of($raw['action']) !== null || OptOut::of($raw['action']) !== null) {
+            return $action;
+        }
+
+        return self::configure($action, $rememberFor, true);
+    }
+
+    /**
      * Runs right before a Filament action does (ActionCalling). An action that
      * ActionOtpPlugin::protect() covers must still have the code check:
-     * if its chain replaced it after protect() applied it, stop here.
+     * if its chain replaced it after protect() applied it, stop here. An
+     * action without an action() closure runs nothing, so it may pass.
      */
     public static function guard(Action $action): void
     {
@@ -106,7 +126,7 @@ final class RequireOtp
 
         $raw = ActionInternals::read($action)['action'];
 
-        if (WrappedAction::of($raw) !== null || OptOut::of($raw) !== null) {
+        if ($raw === null || WrappedAction::of($raw) !== null || OptOut::of($raw) !== null) {
             return;
         }
 

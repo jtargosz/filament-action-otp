@@ -7,6 +7,7 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ExportAction;
+use Filament\Actions\ViewAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -45,6 +46,8 @@ class PlainPostsTable extends Component implements HasActions, HasSchemas, HasTa
                     ->action(fn (Post $record) => $record->update(['title' => 'Replaced'])),
                 DeleteAction::make('unprotected')->requiresOtp(when: false),
                 ArchivePostAction::make(),
+                StrictDeleteAction::make(),
+                ViewAction::make(),
             ])
             ->toolbarActions([
                 DeleteBulkAction::make(),

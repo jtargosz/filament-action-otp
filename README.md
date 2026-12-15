@@ -100,7 +100,7 @@ Skip the code for the same action for a while, for example when deleting several
 DeleteAction::make()->requiresOtp(rememberFor: 300) // seconds
 ```
 
-The confirmation is remembered per user, action and session, not per record. Record, bulk and header actions are remembered separately, so confirming one row does not unlock the bulk delete. Without `rememberFor` every call needs a new code.
+The confirmation is remembered per user, action, panel and session, not per record. Record, bulk and header actions are remembered separately, so confirming one row does not unlock the bulk delete. Without `rememberFor` every call needs a new code.
 
 ### Ask only when needed
 
@@ -125,9 +125,11 @@ DeleteAction::make()->requiresOtp(when: config('app.confirm_deletes'))
 
 The closure gets the usual action injections: `$record`, `$records`, `$data`, `$arguments`, `$livewire`. It is checked when the modal opens and again on submit. When it holds only once the form is submitted (the amount went up), the modal sends the code and stays open, before `before()` hooks and the action run. When it stops holding, the action runs without a code. `when: false` leaves the action without a code.
 
+The form data and `$arguments` come from the browser, so a user can change them before submitting. Base the condition on data the action then really uses, as in the refund example: the amount that decides about the code is the amount that is refunded. Do not let a hidden field or an argument alone decide.
+
 ### Call it last
 
-`requiresOtp()` wraps the action's `action()`, `schema()` and `mountUsing()`, and with a `when` closure also `before()`. Calling one of these after it would remove the code check, so the plugin throws a `LogicException` when the action opens. Wizard actions are not supported.
+`requiresOtp()` wraps the action's `action()`, `schema()` and `mountUsing()`, and with a `when` closure also `before()`. `fillForm()` sets `mountUsing()`, and `form()` and `infolist()` set `schema()`. Calling one of these after it would remove the code check, so the plugin throws a `LogicException` when the action opens. Wizard actions are not supported.
 
 ## Protect every delete action in a panel
 
@@ -137,18 +139,24 @@ Instead of adding `requiresOtp()` to each action, cover action classes for the w
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ExportAction;
+use Filament\Actions\ExportBulkAction;
 use Filament\Actions\ForceDeleteAction;
+use Filament\Actions\ForceDeleteBulkAction;
 
 ActionOtpPlugin::make()
     ->protect([
         DeleteAction::class,
         DeleteBulkAction::class,
         ForceDeleteAction::class,
+        ForceDeleteBulkAction::class,
         ExportAction::class,
+        ExportBulkAction::class,
     ], rememberFor: 300)
 ```
 
-Every action of these classes in this panel asks for a code, also subclasses, without changes in the resources. Other panels keep their actions as they are. An action can still call `->requiresOtp()` with its own settings, or `->requiresOtp(when: false)` to need no code.
+Every action of these classes in this panel asks for a code, also subclasses, without changes in the resources. Other panels keep their actions as they are. List the bulk actions too: `DeleteBulkAction`, `ForceDeleteBulkAction` and `ExportBulkAction` extend `BulkAction`, not the record actions, so `DeleteAction::class` alone leaves bulk deletes without a code.
+
+An action that calls `->requiresOtp()` itself keeps its own settings, also in the `setUp()` of a subclass or in a `configureUsing()` of the app. `->requiresOtp(when: false)` needs no code. An action without an `action()` closure, such as `ViewAction`, runs nothing, so `protect()` leaves it as it is.
 
 `protect()` adds the check when an action is made, so the rest of its chain runs after it. Labels, notifications, `using()`, `before()` and `after()` are fine. A chain that replaces `action()`, `schema()` or `mountUsing()`, for example `DeleteAction::make()->action(...)`, would remove the check, so that action stops with a `LogicException` instead of running without a code. Add `->requiresOtp()` at the end of that chain.
 
@@ -169,7 +177,7 @@ class PayoutResource extends Resource
 }
 ```
 
-Opening the resource (or page) sends a code once and shows a confirm page at `/admin/otp/confirm`. After the right code the user lands on the page they opened. The confirmation lasts for the `$otpConfirmationTimeout` of the class, then the `confirmationTimeout()` of the plugin, then the `confirm_timeout` of laravel-action-otp (900 seconds). It is kept per user, panel and session. JSON requests get 423.
+Opening the resource (or page) shows a confirm page at `/admin/otp/confirm`, which sends a code once it loads in the browser. A refresh keeps the code, and a link prefetch in SPA mode sends none. After the right code the user lands on the page they opened. The confirmation lasts for the `$otpConfirmationTimeout` of the class, then the `confirmationTimeout()` of the plugin, then the `confirm_timeout` of laravel-action-otp (900 seconds). It is kept per user, panel and session. JSON requests get 423. Livewire requests of an open page check it too, so once it expires the page asks for a new code. A protected resource shows up in the global search only while the confirmation lasts.
 
 ```php
 ActionOtpPlugin::make()
@@ -178,7 +186,7 @@ ActionOtpPlugin::make()
     ->routeName('confirm-code')  // default: otp-confirm
 ```
 
-The check runs when a page opens. Livewire requests on a page that is already open are not checked again. If the class overrides `getRouteMiddleware()`, that method replaces the one of the trait, so add `Jtargosz\FilamentActionOtp\Http\Middleware\EnsureOtpConfirmed::using($panel->getId(), $seconds)` there yourself.
+A panel needs the plugin for its protected pages: without it, those pages stop with a `LogicException` that names `ActionOtpPlugin`, and the rest of the app keeps working. If the class overrides `getRouteMiddleware()`, that method replaces the one of the trait, so add `Jtargosz\FilamentActionOtp\Http\Middleware\EnsureOtpConfirmed::using($panel->getId(), $seconds)` there yourself.
 
 Moving from [filament-password-confirmation](https://github.com/juliomotol/filament-password-confirmation): use `ActionOtpPlugin` instead of `FilamentPasswordConfirmationPlugin`, `RequiresOtpConfirmation` instead of `RequiresPasswordConfirmation`, and `$otpConfirmationTimeout` instead of `$passwordTimeout`.
 
@@ -205,7 +213,7 @@ Event::listen(function (ActionConfirmed $event): void {
 });
 ```
 
-The event carries the user, the identifier, the Livewire component class, the action name, the record key (null for bulk and header actions), the model class, `bulk`, `remembered` and the purpose. Listeners run before the action, so the record still exists. The values are plain, so queued listeners work.
+The event carries the user, the identifier, the Livewire component class, the action name, the record key (null for bulk and header actions), the model class, `bulk`, `remembered` and the purpose. Listeners run before the action, so the record still exists. With `databaseTransaction()` on the action or the panel they run inside that transaction, so a log row a listener writes is rolled back when the action fails. For a bulk action the event does not list the records. The values are plain, so queued listeners work.
 
 ## Who gets the code
 
@@ -258,6 +266,21 @@ public function test_deleting_a_customer_needs_the_code(): void
 ```
 
 For random codes use `ActionOtp::fake()` and `ActionOtp::codeFor($email, FilamentActionOtp::purpose(ListCustomers::class, 'delete', $customer->getKey()))`. For a bulk action pass `bulk: true` instead of the record key.
+
+To pass the confirm page of a protected page or resource in a test, call `sendCode()`, which the browser runs on load:
+
+```php
+use Jtargosz\FilamentActionOtp\Pages\ConfirmOtp;
+
+Filament::setCurrentPanel('admin');
+
+Livewire::test(ConfirmOtp::class)
+    ->call('sendCode')
+    ->fillForm(['code' => '123456'])
+    ->call('confirm');
+
+$this->get(CustomerResource::getUrl())->assertOk();
+```
 
 ## Translations
 

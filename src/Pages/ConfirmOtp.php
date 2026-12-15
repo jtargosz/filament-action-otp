@@ -37,20 +37,38 @@ class ConfirmOtp extends SimplePage
     #[Locked]
     public string $panelId = '';
 
+    /**
+     * Whether the page ran sendCode() in the browser. Until then the hint
+     * does not say "no code is pending".
+     */
+    #[Locked]
+    public bool $loaded = false;
+
     #[Unexposed]
     public function mount(): void
     {
         $this->panelId = Filament::getCurrentPanel()?->getId()
             ?? throw new LogicException('The OTP confirm page needs a Filament panel.');
 
+        // No code is sent here. A GET also comes from a wire:navigate
+        // prefetch (on hover or mousedown) or a browser preload, and those
+        // may never show the page. sendCode() runs once the page loads.
+        $this->form->fill();
+    }
+
+    /**
+     * Runs from wire:init when the page loads in the browser. A refresh
+     * keeps the pending code instead of sending another one.
+     */
+    public function sendCode(): void
+    {
+        $this->loaded = true;
+
         $scope = $this->scope();
 
-        // A refresh keeps the pending code instead of sending another one.
         if ($scope->challenge() === null) {
             RequireOtp::send($scope);
         }
-
-        $this->form->fill();
     }
 
     public function confirm(): void
@@ -80,7 +98,9 @@ class ConfirmOtp extends SimplePage
             ->autocomplete('one-time-code')
             ->autofocus()
             ->maxLength($policy->length)
-            ->helperText(fn (): string => RequireOtp::hint($this->scope()))
+            ->helperText(fn (): ?string => $this->loaded || $this->scope()->challenge() !== null
+                ? RequireOtp::hint($this->scope())
+                : null)
             ->hintAction(
                 Action::make('resendOtp')
                     ->label(__('filament-action-otp::filament-action-otp.resend'))
@@ -110,6 +130,7 @@ class ConfirmOtp extends SimplePage
     {
         return Form::make([EmbeddedSchema::make('form')])
             ->id('form')
+            ->extraAttributes(['wire:init' => 'sendCode'])
             ->livewireSubmitHandler('confirm')
             ->footer([
                 Actions::make([

@@ -61,3 +61,44 @@ jobs:
       - run: vendor/bin/phpstan analyse --no-progress
         if: matrix.dependencies == 'highest' && matrix.laravel != '11'
       - run: vendor/bin/phpunit
+
+  # Setups the main matrix does not cover: an app with Filament actions but
+  # no panels (filament/filament is only suggested), and PHPStan 1.12 for the
+  # bundled extension.
+  extras:
+    runs-on: ubuntu-latest
+    name: ${{ matrix.check }}, Filament ${{ matrix.filament }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ['actions only', 'PHPStan 1.12']
+        filament: ['4', '5']
+        include:
+          - filament: '4'
+            filament-version: '^4.17.1'
+          - filament: '5'
+            filament-version: '^5.12.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: intl, zip
+          coverage: none
+      - run: |
+          composer require "illuminate/support:^13.0" \
+            "filament/actions:${{ matrix.filament-version }}" "filament/forms:${{ matrix.filament-version }}" \
+            "filament/notifications:${{ matrix.filament-version }}" "filament/schemas:${{ matrix.filament-version }}" \
+            "filament/support:${{ matrix.filament-version }}" \
+            --no-update --no-interaction
+          composer require --dev "orchestra/testbench:^11.0" "filament/tables:${{ matrix.filament-version }}" \
+            --no-update --no-interaction
+      - run: composer remove --dev filament/filament --no-update --no-interaction
+        if: matrix.check == 'actions only'
+      - run: composer require --dev "phpstan/phpstan:^1.12" --no-update --no-interaction
+        if: matrix.check == 'PHPStan 1.12'
+      - run: composer update --no-interaction --prefer-dist
+      - run: vendor/bin/phpunit --exclude-group panel
+        if: matrix.check == 'actions only'
+      - run: vendor/bin/phpunit --filter PHPStanExtensionTest
+        if: matrix.check == 'PHPStan 1.12'

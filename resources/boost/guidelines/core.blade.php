@@ -6,10 +6,12 @@ Adds `->requiresOtp()` to Filament 4 and 5 actions: the modal asks for a one-tim
 
 - Call `->requiresOtp()` last in the action chain. `action()`, `schema()` or `mountUsing()` after it, and `before()` with a `when` closure, throw a `LogicException` when the action opens.
 - The action needs an `action()` closure, not a Livewire method name. Wizard actions are not supported.
-- `rememberFor: 300` skips the code for that action for 300 seconds, per user and session. Record, bulk and header actions are remembered separately.
+- `rememberFor: 300` skips the code for that action for 300 seconds, per user, panel and session. Record, bulk and header actions are remembered separately.
 - `when:` takes a bool or a closure with the action injections (`$record`, `$records`, `$data`, `$arguments`). `when: false` means no code.
 - Pages, resources and `protect()` need `filament/filament` and `->plugin(ActionOtpPlugin::make())` in the panel.
-- In tests call `ActionOtp::fake('123456')` and pass `['otp_code' => '123456']` as the action data. For `protect()`, boot the panel first: `Filament::setCurrentPanel('admin'); Filament::bootCurrentPanel();`.
+- `protect()` covers only the listed classes and their subclasses. `DeleteBulkAction`, `ForceDeleteBulkAction` and `ExportBulkAction` extend `BulkAction`, so list them next to the record actions.
+- Do not let `when:` depend only on `$arguments` or a hidden field: the browser controls them.
+- In tests call `ActionOtp::fake('123456')` and pass `['otp_code' => '123456']` as the action data. For `protect()`, boot the panel first: `Filament::setCurrentPanel('admin'); Filament::bootCurrentPanel();`. For a protected page, pass the confirm page with `Livewire::test(ConfirmOtp::class)->call('sendCode')->fillForm(['code' => '123456'])->call('confirm')`.
 - The cache store must keep data between requests (file, database, redis), not array. With laravel-action-otp 2.5 or later, `php artisan action-otp:doctor` checks the setup.
 
 ### Examples
@@ -58,7 +60,8 @@ use Jtargosz\FilamentActionOtp\RequiresOtpConfirmation;
 // PanelProvider
 $panel->plugin(
     ActionOtpPlugin::make()
-        ->protect([DeleteAction::class, DeleteBulkAction::class, ForceDeleteAction::class], rememberFor: 300)
+        // Bulk actions are separate classes, list them too.
+        ->protect([DeleteAction::class, DeleteBulkAction::class, ForceDeleteAction::class, ForceDeleteBulkAction::class], rememberFor: 300)
         ->confirmationTimeout(600),
 );
 

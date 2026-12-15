@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.1 - 2026-12-15
+
+Security fixes:
+- A protected page or resource that is already open stops working once its confirmation expires. Its Livewire requests now check the confirmation too, as the starter kits do with `RequirePassword`. Before, the timeout only applied when the page was opened
+- A protected resource joins the global search only while the confirmation lasts. Before, the global search listed its records without a code
+- The README and Boost example of `protect()` lists `ForceDeleteBulkAction` and `ExportBulkAction`. They extend `BulkAction`, not the record actions, so the old example left the permanent bulk delete and the bulk export without a code
+- A remembered action confirmation (`rememberFor`) counts only in the panel where the code was typed. Before, two panels that show the same page or resource class shared it. A pending code still works in both panels. Confirmations remembered before the update are asked for again once
+
+Fixes:
+- The confirm page sends the code once it loads in the browser, not when the server renders it. In SPA mode with prefetching, hovering a link to a protected page fetched the confirm page in the background and emailed a code the user had not asked for. Browser preloads did the same. Tests that open the confirm page with `Livewire::test(ConfirmOtp::class)` call `sendCode()` first
+- `protect()` keeps the settings of an action that calls `requiresOtp()` itself, in the `setUp()` of a subclass or in a `configureUsing()` of the app. Before, `protect(rememberFor: ...)` replaced a stricter setting
+- `protect()` leaves actions without an `action()` closure as they are, such as `ViewAction`. Before, every page that showed one stopped with a `LogicException`
+- A page or resource with `RequiresOtpConfirmation` in a panel without `ActionOtpPlugin` stops with a `LogicException` when it is opened. Before, route registration threw, which took down the whole app
+- The README says that `fillForm()`, `form()` and `infolist()` after `requiresOtp()` also replace the code check, that `when` conditions must not rely only on data the browser controls, and that `ActionConfirmed` listeners run inside the database transaction of the action
+- CI also runs the tests without `filament/filament` (actions only, no panels) and the PHPStan extension tests on PHPStan 1.12
+
 ## 1.3.0 - 2026-12-14
 
 Added:

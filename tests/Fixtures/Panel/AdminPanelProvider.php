@@ -6,6 +6,7 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ExportAction;
 use Filament\Actions\ForceDeleteAction;
+use Filament\Actions\ViewAction;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -32,7 +33,7 @@ class AdminPanelProvider extends PanelProvider
             ->plugin(
                 ActionOtpPlugin::make()
                     ->confirmationTimeout(300)
-                    ->protect([DeleteAction::class, DeleteBulkAction::class, ForceDeleteAction::class, ExportAction::class]),
+                    ->protect([DeleteAction::class, DeleteBulkAction::class, ForceDeleteAction::class, ExportAction::class, ViewAction::class], rememberFor: 300),
             )
             ->middleware([
                 EncryptCookies::class,

@@ -127,6 +127,35 @@ class ProtectTest extends PanelTestCase
         $this->assertSame('Archived by subclass', $post->refresh()->title);
     }
 
+    public function test_an_action_without_an_action_closure_is_left_alone(): void
+    {
+        $this->bootPanel('admin');
+        $post = Post::query()->create(['title' => 'First']);
+
+        // protect() used to throw here, because ViewAction has no action() closure.
+        Livewire::test(PlainPostsTable::class)->assertSee($post->title);
+
+        $this->otp->assertNothingSent();
+    }
+
+    public function test_an_action_that_calls_requires_otp_itself_keeps_its_settings(): void
+    {
+        $this->bootPanel('admin');
+        $first = Post::query()->create(['title' => 'First']);
+        $second = Post::query()->create(['title' => 'Second']);
+
+        // protect() remembers for 300 seconds, the subclass asks every time.
+        $table = Livewire::test(PlainPostsTable::class)
+            ->callAction(TestAction::make('strictDelete')->table($first), ['otp_code' => self::CODE]);
+
+        $this->assertModelMissing($first);
+
+        $table->callAction(TestAction::make('strictDelete')->table($second))
+            ->assertHasActionErrors(['otp_code']);
+
+        $this->assertModelExists($second);
+    }
+
     public function test_a_replaced_action_closure_is_rejected_when_the_modal_opens(): void
     {
         $this->bootPanel('admin');

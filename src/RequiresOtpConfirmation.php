@@ -2,25 +2,24 @@
 
 namespace Jtargosz\FilamentActionOtp;
 
+use Filament\Facades\Filament;
 use Filament\Panel;
 use Illuminate\Support\Arr;
 use Jtargosz\FilamentActionOtp\Http\Middleware\EnsureOtpConfirmed;
-use LogicException;
 use ReflectionProperty;
+use Throwable;
 
 /**
  * Use on a Filament page or resource: opening it asks for a one-time code
  * first, then the confirmation lasts for a while. Needs ActionOtpPlugin in
- * the panel.
+ * the panel. Livewire requests of an open page check again, and a resource
+ * stays out of the global search until the user confirmed.
  *
  * The timeout comes from a static $otpConfirmationTimeout property of the
  * class, then from ActionOtpPlugin::confirmationTimeout(), then from the
  * confirm_timeout of laravel-action-otp:
  *
  *     protected static ?int $otpConfirmationTimeout = 300;
- *
- * The check runs when the page opens. Later Livewire requests on an open
- * page are not checked again.
  */
 trait RequiresOtpConfirmation
 {
@@ -29,19 +28,39 @@ trait RequiresOtpConfirmation
      */
     public static function getRouteMiddleware(Panel $panel): string|array
     {
-        $plugin = $panel->hasPlugin(ActionOtpPlugin::ID) ? $panel->getPlugin(ActionOtpPlugin::ID) : null;
-
-        if (! $plugin instanceof ActionOtpPlugin) {
-            throw new LogicException('['.static::class.'] uses RequiresOtpConfirmation, but the panel ['.$panel->getId().'] has no ActionOtpPlugin. Add ->plugin(ActionOtpPlugin::make()) to the panel.');
-        }
-
         return [
             ...Arr::wrap(parent::getRouteMiddleware($panel)),
-            EnsureOtpConfirmed::using($panel->getId(), static::otpConfirmationTimeout($plugin)),
+            EnsureOtpConfirmed::using($panel->getId(), static::otpConfirmationTimeout($panel)),
         ];
     }
 
-    protected static function otpConfirmationTimeout(ActionOtpPlugin $plugin): int
+    /**
+     * Global search lists records of a resource without opening its pages,
+     * so a protected resource joins it only after the code.
+     */
+    public static function canGloballySearch(): bool
+    {
+        $parent = get_parent_class(static::class);
+
+        if ($parent === false || ! method_exists($parent, 'canGloballySearch') || ! parent::canGloballySearch()) {
+            return false;
+        }
+
+        $panel = Filament::getCurrentPanel();
+
+        if ($panel === null) {
+            return false;
+        }
+
+        try {
+            return OtpScope::forPage($panel->getId())->isRemembered(static::otpConfirmationTimeout($panel));
+        } catch (Throwable) {
+            // No user or no identifier: nothing to search for.
+            return false;
+        }
+    }
+
+    protected static function otpConfirmationTimeout(Panel $panel): int
     {
         // The trait cannot declare the property: a class that redeclares a
         // trait property with another default is a fatal error. Reflection
@@ -55,6 +74,9 @@ trait RequiresOtpConfirmation
             $own = is_int($value) ? $value : null;
         }
 
-        return max(1, (int) ($own ?? $plugin->getConfirmationTimeout() ?? config('action-otp.confirm_timeout', 900)));
+        $plugin = $panel->hasPlugin(ActionOtpPlugin::ID) ? $panel->getPlugin(ActionOtpPlugin::ID) : null;
+        $fromPlugin = $plugin instanceof ActionOtpPlugin ? $plugin->getConfirmationTimeout() : null;
+
+        return max(1, (int) ($own ?? $fromPlugin ?? config('action-otp.confirm_timeout', 900)));
     }
 }

@@ -3,6 +3,7 @@
 namespace Jtargosz\FilamentActionOtp;
 
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Carbon;
@@ -18,7 +19,9 @@ use LogicException;
  * actions never share a purpose, even when they share a name.
  *
  * Session entries are kept per identifier, so another user on the same
- * session never inherits a pending code or a remembered confirmation.
+ * session never inherits a pending code or a remembered confirmation. A
+ * remembered confirmation is also kept per panel. A pending code is not, so
+ * a code sent in one tab still works when the same page is open in another.
  *
  * @internal
  */
@@ -44,12 +47,17 @@ final class OtpScope
         $bulk = $action->isBulk();
         $recordKey = $bulk ? null : self::recordKey($action->getRecord());
 
+        $panelId = self::panelId();
+
         return new self(
             $user,
             self::identifier($user),
             FilamentActionOtp::purpose($livewire, $name, $recordKey, $bulk),
-            // Remembered per action, not per record: all records share one entry.
-            FilamentActionOtp::purpose($livewire, $name, $recordKey === null ? null : '*', $bulk),
+            // Remembered per action and panel, not per record: all records
+            // share one entry. Two panels can list the same page class, and a
+            // confirmation in one must not count in the other.
+            ($panelId === null ? '' : 'panel:'.$panelId.'|')
+                .FilamentActionOtp::purpose($livewire, $name, $recordKey === null ? null : '*', $bulk),
             $recordKey,
         );
     }
@@ -203,20 +211,30 @@ final class OtpScope
     }
 
     /**
-     * The panel guard can differ from the default guard. filament/filament is
-     * optional, so the facade is resolved by name.
+     * The panel guard can differ from the default guard.
      */
     private static function panelUser(): ?object
     {
-        $facade = 'Filament\\Facades\\Filament';
-
-        if (! class_exists($facade) || ! app()->bound('filament') || $facade::getCurrentPanel() === null) {
+        if (self::panelId() === null) {
             return null;
         }
 
-        $user = $facade::auth()->user();
+        $user = Filament::auth()->user();
 
         return is_object($user) ? $user : null;
+    }
+
+    /**
+     * The current Filament panel, if any. filament/filament is optional, so
+     * the facade is checked by name first.
+     */
+    private static function panelId(): ?string
+    {
+        if (! class_exists('Filament\\Facades\\Filament') || ! app()->bound('filament')) {
+            return null;
+        }
+
+        return Filament::getCurrentPanel()?->getId();
     }
 
     private static function identifier(object $user): string
