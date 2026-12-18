@@ -36,6 +36,8 @@ class ActionOtpPlugin implements Plugin
 
     protected ?int $protectRememberFor = null;
 
+    protected bool $authenticatorApp = false;
+
     public static function make(): static
     {
         return app(static::class);
@@ -172,6 +174,24 @@ class ActionOtpPlugin implements Plugin
         $this->confirmationTimeout = $seconds;
 
         return $this;
+    }
+
+    /**
+     * Users who set up an authenticator app for the multi-factor login of
+     * this panel (or for Fortify's two-factor login) confirm with a code from
+     * the app, and no code is sent. A "Send me a code instead" link sends
+     * one. Users without an app get a sent code as before.
+     */
+    public function authenticatorApp(bool $condition = true): static
+    {
+        $this->authenticatorApp = $condition;
+
+        return $this;
+    }
+
+    public function usesAuthenticatorApp(): bool
+    {
+        return $this->authenticatorApp;
     }
 
     public function getRouteUri(): string

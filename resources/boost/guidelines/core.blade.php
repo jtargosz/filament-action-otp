@@ -12,6 +12,7 @@ Adds `->requiresOtp()` to Filament 4 and 5 actions: the modal asks for a one-tim
 - `protect()` covers only the listed classes and their subclasses. `DeleteBulkAction`, `ForceDeleteBulkAction` and `ExportBulkAction` extend `BulkAction`, so list them next to the record actions.
 - Do not let `when:` depend only on `$arguments` or a hidden field: the browser controls them.
 - In tests call `ActionOtp::fake('123456')` and pass `['otp_code' => '123456']` as the action data. For `protect()`, boot the panel first: `Filament::setCurrentPanel('admin'); Filament::bootCurrentPanel();`. For a protected page, pass the confirm page with `Livewire::test(ConfirmOtp::class)->call('sendCode')->fillForm(['code' => '123456'])->call('confirm')`.
+- `ActionOtpPlugin::make()->authenticatorApp()` lets users with the authenticator app of the panel's multi-factor login (`->multiFactorAuthentication([AppAuthentication::make()])`, or Fortify two-factor) type its code instead of getting one. `FilamentActionOtp::authenticatorUsing(fn (User $user) => AuthenticatorApp::fortify($user))` does it outside panels. Never accept recovery codes there.
 - The cache store must keep data between requests (file, database, redis), not array. With laravel-action-otp 2.5 or later, `php artisan action-otp:doctor` checks the setup.
 
 ### Examples

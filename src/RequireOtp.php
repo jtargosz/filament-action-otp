@@ -175,6 +175,11 @@ final class RequireOtp
                 return;
             }
 
+            // The user types the code of the authenticator app, nothing to send.
+            if (AppCodes::check($scope) !== null) {
+                return;
+            }
+
             self::send($scope);
         };
 
@@ -209,16 +214,25 @@ final class RequireOtp
 
             $scope = OtpScope::for($action);
             $remembered = $scope->isRemembered($state->rememberFor);
+            $method = null;
 
             if (! $remembered) {
                 $code = $action->getRawData()[self::FIELD] ?? null;
-                $result = is_string($code) && trim($code) !== '' ? $scope->otp()->verify($code) : null;
+                $code = is_string($code) && trim($code) !== '' ? $code : null;
+                $check = AppCodes::check($scope);
+                $method = $check === null ? 'code' : 'app';
+
+                $result = match (true) {
+                    $code === null => null,
+                    $check !== null => $scope->verifyApp($code, $check),
+                    default => $scope->otp()->verify($code),
+                };
 
                 if ($result === null || ! $result->ok()) {
                     Notification::make()
                         ->danger()
                         ->title(__('filament-action-otp::filament-action-otp.failed'))
-                        ->body($result === null ? __('action-otp::action-otp.mismatch') : $result->message)
+                        ->body($result === null ? self::missingCode($check !== null) : $result->message)
                         ->send();
 
                     $action->halt();
@@ -241,6 +255,7 @@ final class RequireOtp
                 $action->isBulk(),
                 $remembered,
                 $scope->purpose,
+                $method,
             ));
 
             return $action->evaluate($state->originalAction, ['form' => $schema, 'schema' => $schema]);
@@ -260,10 +275,24 @@ final class RequireOtp
                 // The condition holds only now, so no code went out when the
                 // modal opened. Send one and keep the modal open. Halting
                 // commits a database transaction of the action, so the code stays.
+                // With an authenticator app nothing is sent: the modal shows
+                // the field and waits for the code of the app.
                 if (! $scope->isRemembered($state->rememberFor) && $scope->challenge() === null && self::asks($action, $state)) {
-                    self::send($scope);
+                    $code = $action->getRawData()[self::FIELD] ?? null;
 
-                    $action->halt();
+                    if (AppCodes::check($scope) === null) {
+                        self::send($scope);
+
+                        $action->halt();
+                    } elseif (! is_string($code) || trim($code) === '') {
+                        Notification::make()
+                            ->warning()
+                            ->title(__('filament-action-otp::filament-action-otp.app_needed'))
+                            ->body(self::missingCode(true))
+                            ->send();
+
+                        $action->halt();
+                    }
                 }
 
                 return $state->originalBefore === null ? null : $action->evaluate($state->originalBefore);
@@ -289,14 +318,25 @@ final class RequireOtp
         $policy = ActionPolicy::forClass(OtpConfirmation::class);
 
         $field = TextInput::make(self::FIELD)
-            ->label(__('action-otp::action-otp.ui.code_label'))
+            ->label(static fn (HasActions $livewire): string => self::label(self::scopeOf($livewire)))
             ->required($state->when instanceof Closure
                 // Without a pending code the submit sends one, see the before() wrapper.
-                ? static fn (HasActions $livewire): bool => ($mounted = self::protectedAction($livewire)) === null
-                    || (OtpScope::for($mounted)->challenge() !== null && self::asks($mounted, $state, self::typedData($mounted)))
+                // An authenticator app needs no pending code.
+                ? static function (HasActions $livewire) use ($state): bool {
+                    $mounted = self::protectedAction($livewire);
+
+                    if ($mounted === null) {
+                        return true;
+                    }
+
+                    $scope = OtpScope::for($mounted);
+
+                    return ($scope->challenge() !== null || AppCodes::check($scope) !== null)
+                        && self::asks($mounted, $state, self::typedData($mounted));
+                }
                 : true)
             ->autocomplete('one-time-code')
-            ->maxLength($policy->length)
+            ->maxLength(static fn (HasActions $livewire): int => self::maxLength(self::scopeOf($livewire)))
             ->dehydrated(false)
             ->hidden(static function (HasActions $livewire) use ($state): bool {
                 $mounted = self::protectedAction($livewire);
@@ -333,7 +373,16 @@ final class RequireOtp
                     return;
                 }
 
-                $result = OtpScope::for($mounted)->otp()->peek($value);
+                $scope = OtpScope::for($mounted);
+
+                // A code of the app is checked once, when the action runs. Checking
+                // it here too would use it up, and an error in another field would
+                // make the user wait for the next code.
+                if (AppCodes::check($scope) !== null) {
+                    return;
+                }
+
+                $result = $scope->otp()->peek($value);
 
                 if (! $result->found()) {
                     $fail($result->message);
@@ -353,7 +402,7 @@ final class RequireOtp
     private static function resendAction(): Action
     {
         return Action::make('resendOtp')
-            ->label(__('filament-action-otp::filament-action-otp.resend'))
+            ->label(static fn (HasActions $livewire): string => self::resendLabel(self::scopeOf($livewire)))
             ->link()
             ->action(static function (HasActions $livewire): void {
                 $mounted = self::protectedAction($livewire);
@@ -371,6 +420,10 @@ final class RequireOtp
      */
     public static function hint(?OtpScope $scope): string
     {
+        if (AppCodes::check($scope) !== null) {
+            return self::missingCode(true);
+        }
+
         // Nothing pending, e.g. the send cooldown held the code back.
         if ($scope !== null && $scope->challenge() === null) {
             return self::withResendLabel('no_code');
@@ -381,6 +434,62 @@ final class RequireOtp
         return $destination === null
             ? (string) __('filament-action-otp::filament-action-otp.sent')
             : (string) __('filament-action-otp::filament-action-otp.sent_to', ['destination' => $destination]);
+    }
+
+    /**
+     * @internal Also used by Pages\ConfirmOtp.
+     */
+    public static function label(?OtpScope $scope): string
+    {
+        return AppCodes::check($scope) !== null
+            ? (string) __('filament-action-otp::filament-action-otp.app_label')
+            : (string) __('action-otp::action-otp.ui.code_label');
+    }
+
+    /**
+     * The link under the field: a new code, or with an authenticator app a sent code instead.
+     *
+     * @internal Also used by Pages\ConfirmOtp.
+     */
+    public static function resendLabel(?OtpScope $scope): string
+    {
+        return AppCodes::check($scope) !== null
+            ? (string) __('filament-action-otp::filament-action-otp.use_sent_code')
+            : (string) __('filament-action-otp::filament-action-otp.resend');
+    }
+
+    /**
+     * Apps show 6 digits, which may be longer than a sent code.
+     *
+     * @internal Also used by Pages\ConfirmOtp.
+     */
+    public static function maxLength(?OtpScope $scope): int
+    {
+        $length = ActionPolicy::forClass(OtpConfirmation::class)->length;
+
+        return AppCodes::check($scope) !== null ? max($length, 6) : $length;
+    }
+
+    /**
+     * The text when the code field is empty on submit.
+     */
+    private static function missingCode(bool $app): string
+    {
+        return $app
+            ? (string) __('filament-action-otp::filament-action-otp.app_hint', [
+                'resend' => __('filament-action-otp::filament-action-otp.use_sent_code'),
+            ])
+            : (string) __('action-otp::action-otp.mismatch');
+    }
+
+    /**
+     * The scope of the action whose modal holds the code field.
+     */
+    private static function scopeOf(HasActions $livewire): ?OtpScope
+    {
+        $mounted = self::protectedAction($livewire);
+
+        return $mounted === null ? null : OtpScope::for($mounted);
     }
 
     /**

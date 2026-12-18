@@ -3,6 +3,7 @@
 namespace Jtargosz\FilamentActionOtp\Tests;
 
 use Jtargosz\FilamentActionOtp\Tests\Fixtures\Panel\AdminPanelProvider;
+use Jtargosz\FilamentActionOtp\Tests\Fixtures\Panel\MfaPanelProvider;
 use Jtargosz\FilamentActionOtp\Tests\Fixtures\Panel\PanelUser;
 use Jtargosz\FilamentActionOtp\Tests\Fixtures\Panel\PlainPanelProvider;
 
@@ -27,6 +28,7 @@ abstract class PanelTestCase extends TestCase
             ...parent::getPackageProviders($app),
             AdminPanelProvider::class,
             PlainPanelProvider::class,
+            MfaPanelProvider::class,
         ];
     }
 }

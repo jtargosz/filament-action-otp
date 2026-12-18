@@ -13,6 +13,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('email');
             $table->string('password');
+            $table->text('app_authentication_secret')->nullable();
             $table->timestamps();
         });
 

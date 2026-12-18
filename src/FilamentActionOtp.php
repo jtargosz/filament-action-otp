@@ -43,6 +43,23 @@ final class FilamentActionOtp
     }
 
     /**
+     * Confirms with a code from the user's authenticator app instead of a
+     * sent code, in every panel and also outside panels. The resolver gets
+     * the user and returns a check that gets the typed code, or null to send
+     * a code. The check must reject codes that were already used. Without
+     * a resolver, ActionOtpPlugin::authenticatorApp() uses the app of
+     * Filament's multi-factor login, then the one of Fortify.
+     *
+     *     FilamentActionOtp::authenticatorUsing(fn (User $user) => AuthenticatorApp::fortify($user));
+     *
+     * @param  Closure(object): ((Closure(string): bool)|null)  $resolver
+     */
+    public static function authenticatorUsing(Closure $resolver): void
+    {
+        app()->instance('filament-action-otp.authenticator', $resolver);
+    }
+
+    /**
      * The purpose a code is stored under, for tests with ActionOtp::codeFor().
      * Pass the record key for a record action and bulk: true for a bulk
      * action (the record key is then ignored). Record, bulk and other actions

@@ -38,6 +38,7 @@ class BoostGuidelinesTest extends TestCase
             '"Confirmed {$event->action} with a one-time code"',
             "ActionOtp::fake('123456')",
             "['otp_code' => '123456']",
+            '->authenticatorApp()',
         ] as $expected) {
             $this->assertStringContainsString($expected, $text);
         }

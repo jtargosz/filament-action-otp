@@ -15,6 +15,7 @@ use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Validation\ValidationException;
 use Jtargosz\ActionOtp\Support\ActionPolicy;
+use Jtargosz\FilamentActionOtp\AppCodes;
 use Jtargosz\FilamentActionOtp\OtpConfirmation;
 use Jtargosz\FilamentActionOtp\OtpScope;
 use Jtargosz\FilamentActionOtp\RequireOtp;
@@ -66,7 +67,8 @@ class ConfirmOtp extends SimplePage
 
         $scope = $this->scope();
 
-        if ($scope->challenge() === null) {
+        // With an authenticator app the user types its code, nothing to send.
+        if ($scope->challenge() === null && AppCodes::check($scope) === null) {
             RequireOtp::send($scope);
         }
     }
@@ -74,8 +76,10 @@ class ConfirmOtp extends SimplePage
     public function confirm(): void
     {
         $code = $this->form->getState()['code'] ?? null;
+        $code = is_string($code) ? $code : '';
         $scope = $this->scope();
-        $result = $scope->otp()->verify(is_string($code) ? $code : '');
+        $check = AppCodes::check($scope);
+        $result = $check === null ? $scope->otp()->verify($code) : $scope->verifyApp($code, $check);
 
         if (! $result->ok()) {
             throw ValidationException::withMessages(['data.code' => $result->message]);
@@ -93,17 +97,17 @@ class ConfirmOtp extends SimplePage
         $policy = ActionPolicy::forClass(OtpConfirmation::class);
 
         $field = TextInput::make('code')
-            ->label(__('action-otp::action-otp.ui.code_label'))
+            ->label(fn (): string => RequireOtp::label($this->scope()))
             ->required()
             ->autocomplete('one-time-code')
             ->autofocus()
-            ->maxLength($policy->length)
-            ->helperText(fn (): ?string => $this->loaded || $this->scope()->challenge() !== null
+            ->maxLength(fn (): int => RequireOtp::maxLength($this->scope()))
+            ->helperText(fn (): ?string => $this->loaded || $this->scope()->challenge() !== null || AppCodes::check($this->scope()) !== null
                 ? RequireOtp::hint($this->scope())
                 : null)
             ->hintAction(
                 Action::make('resendOtp')
-                    ->label(__('filament-action-otp::filament-action-otp.resend'))
+                    ->label(fn (): string => RequireOtp::resendLabel($this->scope()))
                     ->link()
                     ->action(fn () => RequireOtp::resend($this->scope())),
             );

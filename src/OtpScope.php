@@ -2,14 +2,17 @@
 
 namespace Jtargosz\FilamentActionOtp;
 
+use Closure;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Carbon;
 use Jtargosz\ActionOtp\Contracts\ManagesCodes;
+use Jtargosz\ActionOtp\Contracts\VerifiesExternalCodes;
 use Jtargosz\ActionOtp\Facades\ActionOtp;
 use Jtargosz\ActionOtp\Support\ActionPolicy;
+use Jtargosz\ActionOtp\Support\OtpResult;
 use LogicException;
 
 /**
@@ -78,6 +81,25 @@ final class OtpScope
         return ActionOtp::to($this->identifier)
             ->for($this->purpose)
             ->withChallenge($this->challenge());
+    }
+
+    /**
+     * Checks a code of the authenticator app. Wrong codes share the lockout
+     * with sent codes of this identifier.
+     *
+     * @param  Closure(string): bool  $check
+     */
+    public function verifyApp(string $code, Closure $check): OtpResult
+    {
+        $otp = ActionOtp::to($this->identifier)->for($this->purpose);
+
+        // The facade can be swapped for another ManagesCodes implementation.
+        // @phpstan-ignore instanceof.alwaysTrue
+        if (! $otp instanceof VerifiesExternalCodes) {
+            throw new LogicException('Authenticator app codes need laravel-action-otp 2.6 or later.');
+        }
+
+        return $otp->verifyWith(new OtpConfirmation, $code, $check);
     }
 
     public function notifiable(): object

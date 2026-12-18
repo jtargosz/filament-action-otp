@@ -9,4 +9,8 @@ return [
     'code_not_sent' => 'Codice non inviato',
     'no_code' => 'Nessun codice attivo. Usa «:resend» per riceverne uno.',
     'retry' => 'Attendi un momento, poi usa «:resend».',
+    'app_label' => 'Codice dell’app di autenticazione',
+    'app_hint' => 'Inserisci il codice mostrato dall’app di autenticazione oppure usa «:resend».',
+    'app_needed' => 'Inserisci il codice',
+    'use_sent_code' => 'Inviami un codice',
 ];

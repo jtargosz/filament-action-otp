@@ -9,4 +9,8 @@ return [
     'code_not_sent' => 'Code not sent',
     'no_code' => 'No active code. Use “:resend” to get one.',
     'retry' => 'Wait a moment, then use “:resend”.',
+    'app_label' => 'Code from your authenticator app',
+    'app_hint' => 'Enter the code your authenticator app shows, or use “:resend”.',
+    'app_needed' => 'Enter the code',
+    'use_sent_code' => 'Send me a code instead',
 ];

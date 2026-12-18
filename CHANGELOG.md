@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0 - 2026-12-18
+
+Added:
+- `ActionOtpPlugin::make()->authenticatorApp()` lets users who set up an authenticator app for the multi-factor login of the panel confirm with a code from the app, in action modals and on the confirm page. No code is sent. A "Send me a code instead" link sends one as before. The app of Filament's multi-factor login is used first, then the one of Fortify's two-factor login. Both reject a code that was already used. Users without an app get a sent code, and panels without the option work as before
+- `FilamentActionOtp::authenticatorUsing(fn (User $user) => ...)` sets the check for the app yourself, also for actions outside panels
+- `ActionConfirmed` has a `method`: `code` for a sent code, `app` for a code of the app, null when `rememberFor` skipped the code. It is the last constructor argument, with a default
+- Translations of the new texts in all 8 languages
+
+Changed:
+- Requires laravel-action-otp 2.6, which adds `verifyWith()`. Codes of the app and sent codes share its lockout
+
 ## 1.3.1 - 2026-12-15
 
 Security fixes:

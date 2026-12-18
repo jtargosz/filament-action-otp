@@ -18,7 +18,7 @@
 DeleteAction::make()->requiresOtp()
 ```
 
-Filament's built-in MFA protects the login. This plugin protects single actions after login: deleting records, exporting customer data, refunding an order. It can also guard whole pages and resources, like password confirmation but with a code, so users who sign in with a passkey, Socialite or SSO and have no password can confirm too.
+Filament's built-in MFA protects the login. This plugin protects single actions after login: deleting records, exporting customer data, refunding an order. Users who set up an authenticator app for the login can [confirm with its code](#codes-from-an-authenticator-app) instead of waiting for a mail. It can also guard whole pages and resources, like password confirmation but with a code, so users who sign in with a passkey, Socialite or SSO and have no password can confirm too.
 
 > Built on [laravel-action-otp](https://github.com/jtargosz/laravel-action-otp), which handles code generation, expiry, attempt lockout, send cooldown and the translated mail. Use it directly for OTP flows outside Filament: registration, password reset, login 2FA.
 
@@ -190,6 +190,38 @@ A panel needs the plugin for its protected pages: without it, those pages stop w
 
 Moving from [filament-password-confirmation](https://github.com/juliomotol/filament-password-confirmation): use `ActionOtpPlugin` instead of `FilamentPasswordConfirmationPlugin`, `RequiresOtpConfirmation` instead of `RequiresPasswordConfirmation`, and `$otpConfirmationTimeout` instead of `$passwordTimeout`.
 
+## Codes from an authenticator app
+
+Users who set up an authenticator app for the multi-factor login of the panel can confirm with a code from the app, and no code is sent:
+
+```php
+use Filament\Auth\MultiFactor\App\AppAuthentication;
+use Jtargosz\FilamentActionOtp\ActionOtpPlugin;
+
+$panel
+    ->multiFactorAuthentication([AppAuthentication::make()])
+    ->plugin(ActionOtpPlugin::make()->authenticatorApp());
+```
+
+The modals of protected actions and the confirm page then ask for the code of the app. A "Send me a code instead" link sends a code as before, for a user who does not have the phone at hand. Users without an app get a sent code. Without `authenticatorApp()` nothing changes.
+
+- The app of Filament's multi-factor login is used first, then the one of Fortify's two-factor login (`laravel/fortify` with the `TwoFactorAuthenticatable` trait). Both reject a code that was already used, also one used to log in.
+- The code is checked once, when the action runs. An error in another field of the form keeps it.
+- Wrong codes of the app and wrong sent codes share the lockout of laravel-action-otp (`max_attempts`, `throttle_seconds`). An app accepts about three codes at a time, so guessing is easier than with a sent code. Lower `max_attempts` for actions that matter.
+- Recovery codes are not accepted. Each one would be used up by a single action, and they are meant for getting back into the account.
+
+For actions outside a panel, or another source of codes, set the check yourself. It gets the typed code and must reject codes that were already used:
+
+```php
+use Jtargosz\ActionOtp\Support\AuthenticatorApp;
+use Jtargosz\FilamentActionOtp\FilamentActionOtp;
+
+// AppServiceProvider::boot(). Null sends a code instead.
+FilamentActionOtp::authenticatorUsing(fn (User $user) => AuthenticatorApp::fortify($user));
+```
+
+`authenticatorUsing()` turns the app on everywhere, also in panels without `authenticatorApp()`. Needs laravel-action-otp 2.6, which `composer update` installs.
+
 ## Audit log
 
 `Jtargosz\FilamentActionOtp\Events\ActionConfirmed` is dispatched when a protected action passed the code check and is about to run, after a correct code or within a remembered confirmation. It is not dispatched for a wrong code or for a call that needs no code. With [spatie/laravel-activitylog](https://github.com/spatie/laravel-activitylog):
@@ -208,12 +240,13 @@ Event::listen(function (ActionConfirmed $event): void {
             'record' => $event->recordKey,
             'bulk' => $event->bulk,
             'remembered' => $event->remembered,
+            'method' => $event->method,
         ])
         ->log("Confirmed {$event->action} with a one-time code");
 });
 ```
 
-The event carries the user, the identifier, the Livewire component class, the action name, the record key (null for bulk and header actions), the model class, `bulk`, `remembered` and the purpose. Listeners run before the action, so the record still exists. With `databaseTransaction()` on the action or the panel they run inside that transaction, so a log row a listener writes is rolled back when the action fails. For a bulk action the event does not list the records. The values are plain, so queued listeners work.
+The event carries the user, the identifier, the Livewire component class, the action name, the record key (null for bulk and header actions), the model class, `bulk`, `remembered`, the purpose and `method`: `code` for a sent code, `app` for a code of the authenticator app, null when `rememberFor` skipped the code. Listeners run before the action, so the record still exists. With `databaseTransaction()` on the action or the panel they run inside that transaction, so a log row a listener writes is rolled back when the action fails. For a bulk action the event does not list the records. The values are plain, so queued listeners work.
 
 ## Who gets the code
 
@@ -266,6 +299,8 @@ public function test_deleting_a_customer_needs_the_code(): void
 ```
 
 For random codes use `ActionOtp::fake()` and `ActionOtp::codeFor($email, FilamentActionOtp::purpose(ListCustomers::class, 'delete', $customer->getKey()))`. For a bulk action pass `bulk: true` instead of the record key.
+
+With `authenticatorApp()`, a test user with an app passes the current code of the app as `otp_code`, for example `app(\PragmaRX\Google2FA\Google2FA::class)->getCurrentOtp($secret)`. A test user without an app gets a sent code, as above.
 
 To pass the confirm page of a protected page or resource in a test, call `sendCode()`, which the browser runs on load:
 
