@@ -44,7 +44,7 @@ class AuthenticatorAppTest extends TestCase
     {
         Livewire::test(ActionsPage::class)
             ->mountAction('delete')
-            ->assertMountedActionModalSee('Code from your authenticator app')
+            ->assertMountedActionModalSee('Authenticator app code')
             ->assertMountedActionModalSee('Send me a code instead');
 
         $this->otp->assertNothingSent();
@@ -107,7 +107,7 @@ class AuthenticatorAppTest extends TestCase
             ->callAction(TestAction::make('resendOtp')->schemaComponent('otp_code', schema: 'mountedActionSchema0'))
             ->assertNotified('Code sent')
             ->assertMountedActionModalSee('Send a new code')
-            ->assertMountedActionModalDontSee('Code from your authenticator app')
+            ->assertMountedActionModalDontSee('Authenticator app code')
             ->setActionData(['otp_code' => $this->codeFor(ActionsPage::class, 'delete')])
             ->callMountedAction()
             ->assertSet('calls', ['delete']);
@@ -122,7 +122,7 @@ class AuthenticatorAppTest extends TestCase
 
         Livewire::test(ActionsPage::class)
             ->mountAction('delete')
-            ->assertMountedActionModalDontSee('Code from your authenticator app');
+            ->assertMountedActionModalDontSee('Authenticator app code');
 
         $this->otp->assertSentTimes(OtpConfirmation::class, 1);
     }
@@ -131,12 +131,12 @@ class AuthenticatorAppTest extends TestCase
     {
         $page = Livewire::test(ActionsPage::class)
             ->mountAction('pay')
-            ->assertMountedActionModalDontSee('Code from your authenticator app')
+            ->assertMountedActionModalDontSee('Authenticator app code')
             ->setActionData(['amount' => 5000])
             ->callMountedAction()
             ->assertHasActionErrors(['otp_code'])
             ->assertSet('calls', [])
-            ->assertMountedActionModalSee('Code from your authenticator app');
+            ->assertMountedActionModalSee('Authenticator app code');
 
         $page->setActionData(['amount' => 5000, 'otp_code' => self::APP_CODE])
             ->callMountedAction()

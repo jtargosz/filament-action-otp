@@ -42,7 +42,7 @@ class PanelAuthenticatorAppTest extends PanelTestCase
 
         Livewire::test(ActionsPage::class)
             ->mountAction('delete')
-            ->assertMountedActionModalSee('Code from your authenticator app')
+            ->assertMountedActionModalSee('Authenticator app code')
             ->setActionData(['otp_code' => $code])
             ->callMountedAction()
             ->assertSet('calls', ['delete']);
@@ -62,7 +62,7 @@ class PanelAuthenticatorAppTest extends PanelTestCase
 
         Livewire::test(ActionsPage::class)
             ->mountAction('delete')
-            ->assertMountedActionModalDontSee('Code from your authenticator app');
+            ->assertMountedActionModalDontSee('Authenticator app code');
 
         $this->otp->assertSentTimes(OtpConfirmation::class, 1);
     }
@@ -82,7 +82,7 @@ class PanelAuthenticatorAppTest extends PanelTestCase
 
         Livewire::test(ConfirmOtp::class)
             ->call('sendCode')
-            ->assertSee('Code from your authenticator app')
+            ->assertSee('Authenticator app code')
             ->fillForm(['code' => $this->appCode()])
             ->call('confirm')
             ->assertHasNoFormErrors()

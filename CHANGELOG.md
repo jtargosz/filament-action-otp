@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 - 2026-12-29
+
+Fixes:
+- The label of the authenticator app field fits on one line next to "Send me a code instead" in the default modal width. English, German and French labels were longer and wrapped. The English label is now "Authenticator app code"
+
 ## 1.4.0 - 2026-12-18
 
 Added:
