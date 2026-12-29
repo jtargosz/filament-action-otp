@@ -6,7 +6,7 @@
 [![Latest version](https://img.shields.io/packagist/v/jtargosz/filament-action-otp.svg)](https://packagist.org/packages/jtargosz/filament-action-otp)
 [![Downloads](https://img.shields.io/packagist/dt/jtargosz/filament-action-otp.svg)](https://packagist.org/packages/jtargosz/filament-action-otp)
 [![Filament 4 | 5](https://img.shields.io/badge/filament-4%20%7C%205-FDAE4B.svg)](https://filamentphp.com)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/jtargosz/filament-action-otp/blob/main/LICENSE)
 
 ![Deleting a record in a Filament panel: the modal asks for the one-time code before the delete runs](art/demo.gif)
 
@@ -179,6 +179,8 @@ class PayoutResource extends Resource
 
 Opening the resource (or page) shows a confirm page at `/admin/otp/confirm`, which sends a code once it loads in the browser. A refresh keeps the code, and a link prefetch in SPA mode sends none. After the right code the user lands on the page they opened. The confirmation lasts for the `$otpConfirmationTimeout` of the class, then the `confirmationTimeout()` of the plugin, then the `confirm_timeout` of laravel-action-otp (900 seconds). It is kept per user, panel and session. JSON requests get 423. Livewire requests of an open page check it too, so once it expires the page asks for a new code. A protected resource shows up in the global search only while the confirmation lasts.
 
+![The confirm page of a protected resource: the code field, the address the code went to and a "Send a new code" link](art/page-confirm.png)
+
 ```php
 ActionOtpPlugin::make()
     ->confirmationTimeout(600)
@@ -204,6 +206,8 @@ $panel
 ```
 
 The modals of protected actions and the confirm page then ask for the code of the app. A "Send me a code instead" link sends a code as before, for a user who does not have the phone at hand. Users without an app get a sent code. Without `authenticatorApp()` nothing changes.
+
+![A delete modal that asks for the code of the authenticator app, with a "Send me a code instead" link](art/authenticator-app.png)
 
 - The app of Filament's multi-factor login is used first, then the one of Fortify's two-factor login (`laravel/fortify` with the `TwoFactorAuthenticatable` trait). Both reject a code that was already used, also one used to log in.
 - The code is checked once, when the action runs. An error in another field of the form keeps it.
@@ -328,8 +332,8 @@ $this->get(CustomerResource::getUrl())->assertOk();
 - The action itself runs in the request that verifies the code, so it never waits in the cache. The pending code does, with a marker action and the notifiable (by default the user model), encrypted with `APP_KEY` by the core package. It stays for up to `ttl_minutes` plus `expired_grace_minutes` (20 minutes by default). To cache only an address, return a route from `notifyUsing()`, for example `Notification::route('mail', $user->email)`. The mail is then sent in the app locale.
 - Wrong codes still count, and a used code stays used, when the action runs in a database transaction that rolls back (`$panel->databaseTransactions()`).
 
-Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
+Report vulnerabilities privately, see [SECURITY.md](https://github.com/jtargosz/filament-action-otp/blob/main/SECURITY.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/jtargosz/filament-action-otp/blob/main/LICENSE).
