@@ -179,6 +179,8 @@ class PayoutResource extends Resource
 
 Opening the resource (or page) shows a confirm page at `/admin/otp/confirm`, which sends a code once it loads in the browser. A refresh keeps the code, and a link prefetch in SPA mode sends none. After the right code the user lands on the page they opened. The confirmation lasts for the `$otpConfirmationTimeout` of the class, then the `confirmationTimeout()` of the plugin, then the `confirm_timeout` of laravel-action-otp (900 seconds). It is kept per user, panel and session. JSON requests get 423. Livewire requests of an open page check it too, so once it expires the page asks for a new code. A protected resource shows up in the global search only while the confirmation lasts.
 
+Panels with multi-tenancy work too: the confirm page sits outside the tenant routes and returns to the tenant page. A confirmation counts for the whole panel, so switching tenants does not ask again.
+
 ![The confirm page of a protected resource: the code field, the address the code went to and a "Send a new code" link](art/page-confirm.png)
 
 ```php

@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
 use Jtargosz\ActionOtp\Support\ActionPolicy;
 use Jtargosz\ActionOtp\Support\OtpResult;
@@ -318,12 +319,12 @@ final class RequireOtp
         $policy = ActionPolicy::forClass(OtpConfirmation::class);
 
         $field = TextInput::make(self::FIELD)
-            ->label(static fn (HasActions $livewire): string => self::label(self::scopeOf($livewire)))
+            ->label(static fn (TextInput $component, HasActions $livewire): string => self::label(self::scopeOf($component, $livewire)))
             ->required($state->when instanceof Closure
                 // Without a pending code the submit sends one, see the before() wrapper.
                 // An authenticator app needs no pending code.
-                ? static function (HasActions $livewire) use ($state): bool {
-                    $mounted = self::protectedAction($livewire);
+                ? static function (TextInput $component, HasActions $livewire) use ($state): bool {
+                    $mounted = self::protectedAction($component, $livewire);
 
                     if ($mounted === null) {
                         return true;
@@ -336,10 +337,10 @@ final class RequireOtp
                 }
                 : true)
             ->autocomplete('one-time-code')
-            ->maxLength(static fn (HasActions $livewire): int => self::maxLength(self::scopeOf($livewire)))
+            ->maxLength(static fn (TextInput $component, HasActions $livewire): int => self::maxLength(self::scopeOf($component, $livewire)))
             ->dehydrated(false)
-            ->hidden(static function (HasActions $livewire) use ($state): bool {
-                $mounted = self::protectedAction($livewire);
+            ->hidden(static function (TextInput $component, HasActions $livewire) use ($state): bool {
+                $mounted = self::protectedAction($component, $livewire);
 
                 if ($mounted === null) {
                     return false;
@@ -354,13 +355,9 @@ final class RequireOtp
                 // A pending code keeps the field, so a code that went out can still be typed.
                 return $scope->challenge() === null && ! self::asks($mounted, $state, self::typedData($mounted));
             })
-            ->helperText(static function (HasActions $livewire): string {
-                $mounted = self::mountedAction($livewire);
-
-                return self::hint($mounted === null ? null : OtpScope::for($mounted));
-            })
-            ->rule(static fn (HasActions $livewire): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($livewire, $state): void {
-                $mounted = self::protectedAction($livewire);
+            ->helperText(static fn (TextInput $component, HasActions $livewire): string => self::hint(self::scopeOf($component, $livewire)))
+            ->rule(static fn (TextInput $component, HasActions $livewire): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component, $livewire, $state): void {
+                $mounted = self::protectedAction($component, $livewire);
 
                 if ($mounted === null || ! is_string($value)) {
                     $fail((string) __('action-otp::action-otp.mismatch'));
@@ -402,10 +399,10 @@ final class RequireOtp
     private static function resendAction(): Action
     {
         return Action::make('resendOtp')
-            ->label(static fn (HasActions $livewire): string => self::resendLabel(self::scopeOf($livewire)))
+            ->label(static fn (Component $schemaComponent, HasActions $livewire): string => self::resendLabel(self::scopeOf($schemaComponent, $livewire)))
             ->link()
-            ->action(static function (HasActions $livewire): void {
-                $mounted = self::protectedAction($livewire);
+            ->action(static function (Component $schemaComponent, HasActions $livewire): void {
+                $mounted = self::protectedAction($schemaComponent, $livewire);
 
                 if ($mounted !== null) {
                     self::resend(OtpScope::for($mounted));
@@ -485,9 +482,9 @@ final class RequireOtp
     /**
      * The scope of the action whose modal holds the code field.
      */
-    private static function scopeOf(HasActions $livewire): ?OtpScope
+    private static function scopeOf(Component $field, HasActions $livewire): ?OtpScope
     {
-        $mounted = self::protectedAction($livewire);
+        $mounted = self::protectedAction($field, $livewire);
 
         return $mounted === null ? null : OtpScope::for($mounted);
     }
@@ -601,30 +598,21 @@ final class RequireOtp
     }
 
     /**
-     * The action whose modal is open. getMountedAction() comes from the
+     * The action whose modal holds this code field. The field is bound to
+     * mountedActions.{index}.data, which names its action even when child
+     * actions are mounted on top of it, such as the resend link or the
+     * "create option" modal of a Select. getMountedActions() comes from the
      * InteractsWithActions trait, not from the HasActions contract.
      */
-    private static function mountedAction(HasActions $livewire): ?Action
+    private static function protectedAction(Component $field, HasActions $livewire): ?Action
     {
-        $action = method_exists($livewire, 'getMountedAction') ? $livewire->getMountedAction() : null;
-
-        return $action instanceof Action ? $action : null;
-    }
-
-    /**
-     * The action whose modal holds the code field. The resend link is mounted
-     * as a child action, so it is the closest parent that is not the link.
-     */
-    private static function protectedAction(HasActions $livewire): ?Action
-    {
-        $mounted = method_exists($livewire, 'getMountedActions') ? $livewire->getMountedActions() : [];
-
-        foreach (array_reverse(is_array($mounted) ? $mounted : []) as $action) {
-            if ($action instanceof Action && $action->getName() !== 'resendOtp') {
-                return $action;
-            }
+        if (preg_match('/^mountedActions\.(\d+)\./', (string) $field->getStatePath(), $matches) !== 1) {
+            return null;
         }
 
-        return null;
+        $mounted = method_exists($livewire, 'getMountedActions') ? $livewire->getMountedActions() : [];
+        $action = is_array($mounted) ? ($mounted[(int) $matches[1]] ?? null) : null;
+
+        return $action instanceof Action ? $action : null;
     }
 }

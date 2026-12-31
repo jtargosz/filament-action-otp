@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2 - 2026-12-31
+
+Fixes:
+- Opening a second modal from a protected action, such as "create option" of a Select, no longer fails with an error for a bulk action with a `when:` condition on `$records`. The code field of the first modal read the action of the second one, so it also said that no code was pending
+
 ## 1.4.1 - 2026-12-29
 
 Fixes:
